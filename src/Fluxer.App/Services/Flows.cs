@@ -62,7 +62,7 @@ public static class Flows
             return;
         }
 
-        var vm = new ViewModels.AddDownloadViewModel(s, engine.Http, links, ctx) { QueueIndex = night ? 1 : 0, Existing = engine.Queue.FindByUrl };
+        var vm = new ViewModels.AddDownloadViewModel(s, engine.Http, links, ctx) { QueueIndex = night ? 1 : 0, Existing = engine.Queue.FindByUrl, Browsers = host.BrowserContextsAsync };
         // Any open window collects them: pasted links that needed a sign-in come back here from "Start in browser".
         if (!night) _browserAdd ??= vm;
         ViewModels.AddResult? r;

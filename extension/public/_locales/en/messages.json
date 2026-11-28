@@ -236,6 +236,12 @@
   "settingBadgeHint": {
     "message": "How many videos Fluxer caught on the current tab."
   },
+  "settingShareCookies": {
+    "message": "Cookies for pasted links"
+  },
+  "settingShareCookiesHint": {
+    "message": "When a link you copied asks for a sign-in, Fluxer gets this browser's cookies for that link only."
+  },
   "videoButton": {
     "message": "Download with Fluxer"
   },

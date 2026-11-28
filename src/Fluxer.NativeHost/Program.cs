@@ -3,6 +3,7 @@ using Fluxer.Ipc;
 
 // Native messaging host (Chromium browsers and Firefox): one message in on stdin, one reply out on stdout, then exit.
 // It only validates and relays to the app's named pipe; it starts the app (tray only) if needed.
+// The exception is the cookie bridge: a port that opens with bridge.hello stays up until the browser closes it.
 
 var stdin = Console.OpenStandardInput();
 var stdout = Console.OpenStandardOutput();
@@ -21,6 +22,14 @@ try
     id = msg.Id;
     if (msg.ProtocolVersion != Protocol.Version) return await ReplyAsync(Envelope.Error(id, ErrorCodes.ProtocolMismatch));
     if (Validate(msg) is { } problem) return await ReplyAsync(Envelope.Error(id, ErrorCodes.InvalidMessage, problem));
+
+    // Never launches the app: the bridge waits for it instead, so a browser start does not start Fluxer.
+    if (msg.Type == MessageTypes.BridgeHello)
+    {
+        await BridgeRelay.RunAsync(stdin, stdout, body, ct => PipeClient.ConnectAsync(TimeSpan.FromSeconds(1), ct),
+            TimeSpan.FromSeconds(3), CancellationToken.None);
+        return 0;
+    }
 
     // Status/ping must not launch the app (the popup polls them); real work does.
     var mayLaunch = msg.Type is MessageTypes.DownloadAdd or MessageTypes.PageSend or MessageTypes.PageResources or MessageTypes.DownloadBatch
@@ -48,6 +57,8 @@ static string? Validate(Envelope msg)
     {
         case MessageTypes.Ping or MessageTypes.StatusGet:
             return null;
+        case MessageTypes.BridgeHello:
+            return msg.PayloadAs<BridgeHello>() is { UserAgent: null or { Length: < 1024 } } ? null : "bad hello";
         case MessageTypes.DownloadAdd:
             var add = msg.PayloadAs<DownloadAdd>();
             if (add is null || !IsUrl(add.Url, allowMagnet: true)) return "bad url";

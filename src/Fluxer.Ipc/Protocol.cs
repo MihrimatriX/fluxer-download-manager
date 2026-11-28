@@ -34,6 +34,9 @@ public static class Protocol
         return args.Count >= 2 && AllowedFirefoxIds.Contains(args[1]) ? args[1] : null;
     }
 
+    public static bool IsHttpUrl(string? s) =>
+        s is { Length: < 32 * 1024 } && Uri.TryCreate(s, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps);
+
     /// Optional side-by-side profile (FLUXER_INSTANCE=dev): own pipe, mutex and data folder, no registry changes.
     public static string Instance { get; } = Environment.GetEnvironmentVariable("FLUXER_INSTANCE") ?? "";
 
@@ -69,6 +72,9 @@ public static class MessageTypes
     public const string PageSend = "page.send", PageResources = "page.resources";
     public const string DownloadBatch = "download.batch", Command = "command";
     public const string InstanceArgs = "instance.args";
+    /// Cookie bridge (extension's long-lived port): the host opens it with bridge.hello, then the app asks
+    /// cookies.get for a link the user pasted and the extension answers cookies.result.
+    public const string BridgeHello = "bridge.hello", CookiesGet = "cookies.get", CookiesResult = "cookies.result";
     public const string Error = "error";
 }
 
@@ -115,6 +121,13 @@ public sealed record Pong(string AppVersion);
 public sealed record Empty;
 public sealed record InstanceArgs(string[] Args);
 
+/// First message on the extension's persistent port: which browser is on the other end.
+public sealed record BridgeHello(string? UserAgent);
+/// App → extension: the cookies the browser would send with this URL.
+public sealed record CookiesGet(string Url);
+/// Extension → app: no cookies when the user turned sharing off or the site has none.
+public sealed record CookiesResult(string? UserAgent, CookieDto[]? Cookies);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(Envelope))]
@@ -129,6 +142,9 @@ public sealed record InstanceArgs(string[] Args);
 [JsonSerializable(typeof(Pong))]
 [JsonSerializable(typeof(Empty))]
 [JsonSerializable(typeof(InstanceArgs))]
+[JsonSerializable(typeof(BridgeHello))]
+[JsonSerializable(typeof(CookiesGet))]
+[JsonSerializable(typeof(CookiesResult))]
 public sealed partial class IpcJson : JsonSerializerContext;
 
 /// uint32 little-endian length + UTF-8 JSON — Chrome's native messaging framing, reused for the pipe.
@@ -172,6 +188,23 @@ public static class Framing
 
 public static class PipeClient
 {
+    /// A connection that stays open (the cookie bridge). Throws TimeoutException if no app is listening.
+    public static async Task<Stream> ConnectAsync(TimeSpan connectTimeout, CancellationToken ct)
+    {
+        var pipe = new NamedPipeClientStream(".", Protocol.PipeName, PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        try
+        {
+            await pipe.ConnectAsync(connectTimeout, ct);
+            return pipe;
+        }
+        catch
+        {
+            await pipe.DisposeAsync();
+            throw;
+        }
+    }
+
     /// One request/response round trip. Throws TimeoutException if no app is listening.
     public static async Task<byte[]?> SendAsync(byte[] request, TimeSpan connectTimeout, CancellationToken ct)
     {

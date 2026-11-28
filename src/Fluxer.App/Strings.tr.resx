@@ -600,6 +600,8 @@
   <data name="SitePassword" xml:space="preserve"><value>Parola</value></data>
   <data name="SiteUserAgent" xml:space="preserve"><value>User-Agent (boş = varsayılan)</value></data>
   <data name="SiteReferrer" xml:space="preserve"><value>Referer (boş = yok)</value></data>
+  <data name="SiteCookies" xml:space="preserve"><value>Çerezler (Cookie başlığını yapıştır; boş = yok)</value></data>
+  <data name="SiteCookiesTip" xml:space="preserve"><value>Yalnızca indirme tarayıcıdan çerez getirmediğinde gönderilir; örneğin eklenti bağlı değilken yapıştırılan bir link. Windows hesabın için şifreli saklanır.</value></data>
   <data name="SiteConnections" xml:space="preserve"><value>En fazla bağlantı</value></data>
   <data name="SiteSpeed" xml:space="preserve"><value>İndirme başına hız</value></data>
   <data name="SiteZeroTip" xml:space="preserve"><value>0 = bu siteye özel sınır yok</value></data>

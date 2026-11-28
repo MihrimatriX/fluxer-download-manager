@@ -236,6 +236,12 @@
   "settingBadgeHint": {
     "message": "Fluxer'ın açık sekmede kaç video yakaladığı."
   },
+  "settingShareCookies": {
+    "message": "Yapıştırılan linkler için çerezler"
+  },
+  "settingShareCookiesHint": {
+    "message": "Kopyaladığın bir link oturum isteyince Fluxer bu tarayıcının yalnızca o linke ait çerezlerini alır."
+  },
   "videoButton": {
     "message": "Fluxer ile indir"
   },

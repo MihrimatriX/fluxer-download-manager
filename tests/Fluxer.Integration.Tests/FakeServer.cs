@@ -83,6 +83,11 @@ public sealed class FakeServer : IAsyncDisposable
     }
 
     public string? RejectUserAgentContaining { get; set; }
+    /// The file only comes with this cookie ("sid=1"); without it the answer is a sign-in page (200, text/html).
+    public string? RequireCookie { get; set; }
+    /// The file only comes to a request from the site itself (hotlink protection); otherwise the sign-in page.
+    public bool RequireOwnReferer { get; set; }
+    public const string SignInPage = "<!DOCTYPE html><html><body>Cookies not found. Please sign in.</body></html>";
 
     /// Extra static text responses by path (e.g. checksum files); "<…" is served as text/html.
     public Dictionary<string, string> Texts { get; } = [];
@@ -107,6 +112,14 @@ public sealed class FakeServer : IAsyncDisposable
             ctx.Response.ContentType = "application/octet-stream";
             ctx.Response.ContentLength = blob.Length;
             await ctx.Response.Body.WriteAsync(blob);
+            return;
+        }
+        var cookieMissing = RequireCookie is { } need && !ctx.Request.Headers.Cookie.ToString().Split(';').Select(c => c.Trim()).Contains(need);
+        var refererMissing = RequireOwnReferer && !ctx.Request.Headers.Referer.ToString().StartsWith(BaseUrl, StringComparison.Ordinal);
+        if (cookieMissing || refererMissing)
+        {
+            ctx.Response.ContentType = "text/html";
+            await ctx.Response.WriteAsync(SignInPage);
             return;
         }
         var nth = Interlocked.Increment(ref Requests);

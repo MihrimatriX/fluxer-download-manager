@@ -600,6 +600,8 @@
   <data name="SitePassword" xml:space="preserve"><value>Password</value></data>
   <data name="SiteUserAgent" xml:space="preserve"><value>User-Agent (empty = default)</value></data>
   <data name="SiteReferrer" xml:space="preserve"><value>Referer (empty = none)</value></data>
+  <data name="SiteCookies" xml:space="preserve"><value>Cookies (paste the Cookie header; empty = none)</value></data>
+  <data name="SiteCookiesTip" xml:space="preserve"><value>Sent only when a download brings no cookies from the browser, for example a pasted link while the extension is not connected. Stored encrypted for your Windows account.</value></data>
   <data name="SiteConnections" xml:space="preserve"><value>Max connections</value></data>
   <data name="SiteSpeed" xml:space="preserve"><value>Speed per download</value></data>
   <data name="SiteZeroTip" xml:space="preserve"><value>0 = no limit of its own for this site</value></data>

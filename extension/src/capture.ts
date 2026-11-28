@@ -15,9 +15,12 @@ export interface Settings {
   skipTypes: string[];
   /** Capture paused until this time (ms since epoch) from the popup; 0 = not paused. */
   pausedUntil: number;
+  /** Answer Fluxer's cookie requests for links pasted into it (the cookie bridge). */
+  shareCookies: boolean;
 }
 export const DEFAULT_SETTINGS: Settings = {
   captureEnabled: true, minSizeMiB: 1, showVideoButton: true, showBadge: true, disabledSites: [], skipTypes: [], pausedUntil: 0,
+  shareCookies: true,
 };
 
 /** How long the popup's "Pause" button keeps downloads in the browser. */

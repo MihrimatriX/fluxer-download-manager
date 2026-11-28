@@ -1,5 +1,12 @@
 # Changelog
 
+## Yayınlanmamış
+
+### Düzeltmeler
+- **Kopyalanan linkler artık dosya yerine HTML indirmiyor:** tarayıcıdan kopyalanıp yapıştırılan (ya da pano izlemeyle gelen) linkler tarayıcının oturumu olmadan geldiği için oturum isteyen siteler giriş ya da "çerezler bulunamadı" sayfası dönüyordu. Yeni indirme penceresi böyle bir link için önce sitenin kendi adresini Referer olarak dener, olmazsa eklenti üzerinden tarayıcıya yalnızca o linkin çerezlerini sorar ve dosya gelirse indirmeyi o çerezlerle başlatır (çerez köprüsü, ARCHITECTURE.md §5.5).
+- **Eklenti:** native host'a kalıcı bir port açıyor (`alarms` izni eklendi, uyarı göstermez); popup ayarlarında "Yapıştırılan linkler için çerezler" anahtarı (varsayılan açık).
+- **Ayarlar → Siteler:** her siteye şifreli (DPAPI) Çerezler alanı. Tarayıcının geliştirici araçlarından kopyalanan `Cookie:` satırı olduğu gibi yapıştırılabilir; yalnızca indirmenin tarayıcıdan gelen çerezi yoksa gönderilir.
+
 ## 1.0.0 — 2026-10-30
 
 ### Yeni arayüz

@@ -37,6 +37,8 @@ public sealed partial class AppHost(App app, IClassicDesktopStyleApplicationLife
     private UpdateManager? _updates;
 
     public FluxerEngine Engine { get; private set; } = null!;
+    /// Browsers whose extension keeps the cookie bridge open: pasted links that need a session borrow theirs.
+    public BrowserBridge Bridge { get; } = new();
     public MainViewModel Main { get; private set; } = null!;
     public MainWindow? Window { get; private set; }
     public Window? Owner => Window is { IsVisible: true } w ? w : null;
@@ -74,7 +76,8 @@ public sealed partial class AppHost(App app, IClassicDesktopStyleApplicationLife
         Main.Reload();
         Mark("viewmodels");
 
-        _pipe = new PipeServer(HandleMessageAsync);
+        Bridge.Attached += () => ExtensionSeen = DateTime.Now;
+        _pipe = new PipeServer(HandleMessageAsync, Bridge);
         _pipe.Start();
         BuildTray();
         Mark("pipe+tray");
@@ -643,6 +646,13 @@ public sealed partial class AppHost(App app, IClassicDesktopStyleApplicationLife
 
     public static string? NetscapeCookies(CookieDto[]? cookies) =>
         cookies is { Length: > 0 } ? Cookies.ToNetscape(cookies.Select(ToEntry)) : null;
+
+    /// Each connected browser's User-Agent and the cookies it would send with `url` (HttpProbe.RunWithRescueAsync).
+    public async Task<IReadOnlyList<RequestContext>> BrowserContextsAsync(string url, CancellationToken ct)
+    {
+        var answers = await Bridge.CookiesForAsync(url, TimeSpan.FromSeconds(3), ct);
+        return [.. answers.Select(a => new RequestContext(null, a.UserAgent, CookieHeader(a.Cookies)))];
+    }
 
     private static CookieEntry ToEntry(CookieDto c) => new(c.Name, c.Value, c.Domain, c.Path, c.Secure, c.HttpOnly, c.ExpirationDate);
 

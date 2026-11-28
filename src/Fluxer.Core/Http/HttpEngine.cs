@@ -122,7 +122,9 @@ public sealed class HttpEngine : IDisposable
         // Sent up front (HTTP Basic). The handler drops it when it follows a redirect, so it never reaches another
         // host; a challenge after that is answered by SiteCredentials for the new address.
         if (rule?.Authorization() is { } auth) req.Headers.TryAddWithoutValidation("Authorization", auth);
-        if (!string.IsNullOrEmpty(ctx?.Cookies)) req.Headers.TryAddWithoutValidation("Cookie", ctx.Cookies);
+        // The browser's cookies are its current session; the site rule's only fill a gap, like its Referer.
+        var cookies = !string.IsNullOrEmpty(ctx?.Cookies) ? ctx.Cookies : rule?.CookiesProtected is not null ? rule.Cookies : null;
+        if (!string.IsNullOrEmpty(cookies)) req.Headers.TryAddWithoutValidation("Cookie", cookies);
         req.Headers.TryAddWithoutValidation("Accept", "*/*");
         req.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
         return req;

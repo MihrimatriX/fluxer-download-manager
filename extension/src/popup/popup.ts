@@ -437,6 +437,7 @@ function renderSettings(): void {
   if (document.activeElement !== size) size.value = String(settings.minSizeMiB);
   $<HTMLInputElement>('showVideoButton').checked = settings.showVideoButton;
   $<HTMLInputElement>('showBadge').checked = settings.showBadge;
+  $<HTMLInputElement>('shareCookies').checked = settings.shareCookies;
   const types = $<HTMLInputElement>('skipTypes');
   if (document.activeElement !== types) types.value = settings.skipTypes.join(', ');
 }
@@ -458,7 +459,7 @@ void (chrome.storage.local.get({ ...DEFAULT_SETTINGS, popupTab: 'downloads' }) a
 });
 void loadPage().then(renderSettings);
 
-for (const key of ['captureEnabled', 'showVideoButton', 'showBadge'] as const) {
+for (const key of ['captureEnabled', 'showVideoButton', 'showBadge', 'shareCookies'] as const) {
   $<HTMLInputElement>(key).addEventListener('change', (e) => void chrome.storage.local.set({ [key]: (e.target as HTMLInputElement).checked }));
 }
 $('minSizeMiB').addEventListener('change', () => {

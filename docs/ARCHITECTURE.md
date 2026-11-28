@@ -388,7 +388,24 @@ public sealed partial class IpcJson : JsonSerializerContext;   // NativeAOT içi
 3. Pipe'a bağlanılır; başarısızsa `Fluxer.exe --background` başlatılır, 5 sn boyunca 100 ms aralıkla yeniden denenir; olmazsa `error/app-unavailable`.
 4. Yanıt aynen eklentiye döner, host çıkar.
 
-Eklenti `sendNativeMessage` (mesaj başına bir host süreci) kullanır; kalıcı port tutulmaz. Host NativeAOT olduğu için açılış ≈ onlarca ms. Uygulama → eklenti push ihtiyacı v1'de yok.
+Eklenti istekler için `sendNativeMessage` (mesaj başına bir host süreci) kullanır. Host NativeAOT olduğu için açılış ≈ onlarca ms. Tek istisna aşağıdaki çerez köprüsü.
+
+### 5.5 Çerez köprüsü (uygulama → eklenti)
+
+Sorun: tarayıcıdan kopyalanıp Fluxer'a yapıştırılan (ya da pano izlemeyle gelen) bir link tarayıcının oturumu olmadan gelir (`ctx = null`). Oturum isteyen siteler (`download.php?id=…`, "Çerezler bulunamadı", giriş sayfası, hotlink koruması) dosya yerine HTML döner. Native messaging'de konuşmayı yalnızca tarayıcı başlatabildiği için eklenti tek bir kalıcı port açar:
+
+```
+eklenti ── connectNative ──> host ── pipe ──> uygulama     bridge.hello   { userAgent }
+uygulama ── pipe ──> host ── stdout ──> eklenti            cookies.get    { url }
+eklenti ── stdin ──> host ── pipe ──> uygulama             cookies.result { userAgent, cookies }  (aynı id)
+```
+
+- **Eklenti** (`background.ts`, `bridge.ts`): service worker her başladığında `connectNative` ile portu açar ve `bridge.hello` gönderir. Açık native port Chrome'da worker'ı canlı tutar; port kapanırsa (host yok, çöktü) 1 dakikalık `chrome.alarms` alarmı yeniden dener. `cookies.get` yalnızca `http/https` adres için yanıtlanır, `chrome.cookies.getAll({ url })` ile ve sadece o adresin çerezleri. Popup'taki "Yapıştırılan linkler için çerezler" kapalıysa yanıt boş çerez listesidir.
+- **Host** (`BridgeRelay`): ilk mesaj `bridge.hello` ise tek seferlik moda geçmez; tarayıcı portu kapatana (stdin EOF) kadar çalışır. Uygulamayı **başlatmaz**: pipe'a bağlanamazsa 3 sn'de bir yeniden dener, uygulama kapanıp açılınca yeniden bağlanır. Uygulama → tarayıcı yönünde yalnızca geçerli `cookies.get` (doğru protokol, `id`, `http/https` URL), tarayıcı → uygulama yönünde yalnızca `cookies.result` geçer; gerisi atılır.
+- **Uygulama** (`PipeServer` + `BrowserBridge`): `bridge.hello` ile açılan bağlantı 30 sn zaman aşımına girmez, kapanana kadar tutulur. Birden fazla tarayıcı bağlıysa hepsine sorulur (her biri 3 sn).
+- **Ne zaman sorulur** (`HttpProbe.RunWithRescueAsync`): yeni indirme penceresindeki probe, çerezi olmayan bir link için HTML ya da 401/403 alırsa sırayla (1) sitenin kendi adresi Referer olarak, (2) her tarayıcının o linke ait çerezleri ve User-Agent'ı ile, (3) çerezler + site Referer'ı ile yeniden dener. Dosyayı getiren bağlam indirmenin bağlamı olur (DPAPI ile şifreli saklanır). Tarayıcıdan yakalanan linkler zaten çerez taşıdığı için onlar için sorulmaz.
+- **Yedek:** Ayarlar → Siteler'deki Çerezler alanı (DPAPI). Yalnızca indirmenin tarayıcıdan gelen çerezi yoksa gönderilir; tarayıcının güncel oturumu her zaman önce gelir.
+- **Güvenlik notu:** pipe `CurrentUserOnly`; aynı kullanıcıyla çalışan ve pipe adını önce alan bir süreç tek tek URL için çerez isteyebilir. Bu, tarayıcının çerez veritabanını okuyabilen aynı kullanıcı sürecinin zaten sahip olduğu erişimden geniş değil, ama Chrome'un app-bound encryption korumasını bu kanal için atlıyor; isteyen popup'tan kapatabilir.
 
 ---
 
