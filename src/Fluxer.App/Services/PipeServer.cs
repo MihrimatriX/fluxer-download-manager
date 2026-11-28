@@ -4,9 +4,10 @@ using Serilog;
 
 namespace Fluxer.App.Services;
 
-/// Accepts one framed request per connection from the native host or a second app instance.
+/// Accepts one framed request per connection from the native host or a second app instance; a connection
+/// that opens with bridge.hello is the extension's cookie bridge and stays open (BrowserBridge).
 /// CurrentUserOnly gives the pipe an ACL for the current user only; no TCP port is opened.
-public sealed class PipeServer(Func<Envelope, Task<Envelope>> handler) : IDisposable
+public sealed class PipeServer(Func<Envelope, Task<Envelope>> handler, BrowserBridge? bridge = null) : IDisposable
 {
     private readonly CancellationTokenSource _cts = new();
 
@@ -51,6 +52,11 @@ public sealed class PipeServer(Func<Envelope, Task<Envelope>> handler) : IDispos
             var body = await Framing.ReadAsync(pipe, Protocol.MaxRequestBytes, timeout.Token);
             if (body is null) return;
             var msg = Envelope.Parse(body);
+            if (bridge is not null && msg is { Type: MessageTypes.BridgeHello, ProtocolVersion: Protocol.Version })
+            {
+                await bridge.ServeAsync(pipe, msg.PayloadAs<BridgeHello>() ?? new BridgeHello(null), ct);
+                return;
+            }
             Envelope reply;
             if (msg is null) reply = Envelope.Error("", ErrorCodes.InvalidMessage);
             else if (msg.ProtocolVersion != Protocol.Version) reply = Envelope.Error(msg.Id, ErrorCodes.ProtocolMismatch);

@@ -58,6 +58,15 @@ export type Command = Envelope<'command', { action: CommandAction; id?: number }
 
 export type Request = Ping | DownloadAdd | StatusGet | PageSend | PageResources | DownloadBatch | Command;
 
+// ---- cookie bridge (persistent port, ARCHITECTURE.md §5.5) ----
+/** First message on the port: the host then keeps it open and relays the app's cookie requests. */
+export type BridgeHello = Envelope<'bridge.hello', { userAgent: string }>;
+/** App → extension: the cookies this browser would send with `url` (a link the user pasted into Fluxer). */
+export type CookiesGet = Envelope<'cookies.get', { url: string }>;
+/** Extension → app, same id as the request. No cookies when sharing is turned off. */
+export type CookiesResult = Envelope<'cookies.result', { userAgent: string; cookies: CookieDto[] }>;
+export type PortMessage = BridgeHello | CookiesResult;
+
 // ---- app → extension ----
 export type Pong = Envelope<'pong', { appVersion: string }>;
 export type DownloadAddResult = Envelope<'download.add.result', {
@@ -85,7 +94,7 @@ export type Reply = Pong | DownloadAddResult | Status | ErrorReply;
 
 export type Resource = PageResources['payload']['resources'][number];
 
-export function envelope<R extends Request>(type: R['type'], payload: R['payload']): R {
+export function envelope<R extends Request | PortMessage>(type: R['type'], payload: R['payload']): R {
   return { protocolVersion: PROTOCOL_VERSION, id: crypto.randomUUID(), type, payload } as R;
 }
 

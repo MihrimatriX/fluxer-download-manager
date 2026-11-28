@@ -5,11 +5,12 @@ import {
   decide, formatBytes, isAddable, isHttp, localDay, outcomeOf, rejectReason, sentCount, toCookieDto,
   type DailyCount, type Outcome, type Settings,
 } from './capture';
+import { BRIDGE_ALARM, cookiesReply, parseCookiesGet } from './bridge';
 import { truncateToFit } from './collector';
 import { addHit, applyMaster, classifyMedia, mediaKey, parseHlsMaster, pickForVideo, type HlsMaster, type MediaHit, type TabMedia } from './media';
 import {
-  MAX_REQUEST_BYTES, envelope, sendNative,
-  type CookieDto, type DownloadAdd, type DownloadBatch, type PageResources, type PageSend, type Ping, type Reply, type Request, type Resource,
+  MAX_REQUEST_BYTES, NATIVE_HOST, envelope, sendNative,
+  type BridgeHello, type CookieDto, type DownloadAdd, type DownloadBatch, type PageResources, type PageSend, type Ping, type Reply, type Request, type Resource,
 } from './protocol';
 
 const t = (key: string) => chrome.i18n.getMessage(key);
@@ -126,6 +127,49 @@ async function downloadTab(item: chrome.downloads.DownloadItem): Promise<chrome.
   if (tab && !isHttp(tab.url)) tab = await getTab(tab.openerTabId);
   return tab && tab.incognito === item.incognito && isHttp(tab.url) ? tab : activeTab(item.incognito);
 }
+
+// ---- cookie bridge (ARCHITECTURE.md §5.5) ----
+// Links copied out of the browser reach Fluxer without its session, and sites that check one answer with a
+// sign-in page. Native messaging only lets the extension start a conversation, so one port stays open and
+// Fluxer asks through it for the cookies of a link the user pasted (only that link's, only when it needs them).
+// An open native port also keeps this worker running; the alarm reopens the port once the host is gone.
+let bridge: chrome.runtime.Port | undefined;
+
+function connectBridge(): void {
+  if (bridge) return;
+  let port: chrome.runtime.Port;
+  try {
+    port = chrome.runtime.connectNative(NATIVE_HOST);
+  } catch (e) {
+    console.warn('Fluxer: bridge', e);
+    return;
+  }
+  bridge = port;
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;   // host not installed or exited; the alarm tries again
+    if (bridge === port) bridge = undefined;
+  });
+  port.onMessage.addListener((msg) => { void answerBridge(port, msg); });
+  port.postMessage(envelope<BridgeHello>('bridge.hello', { userAgent: navigator.userAgent }));
+}
+
+async function answerBridge(port: chrome.runtime.Port, msg: unknown): Promise<void> {
+  const ask = parseCookiesGet(msg);
+  if (!ask) return;
+  const share = (await settings).shareCookies;
+  const cookies = share ? await cookiesFor([ask.url]) : [];
+  try {
+    port.postMessage(cookiesReply(ask.id, navigator.userAgent, cookies, share));
+  } catch {
+    // The port closed while we looked; Fluxer has stopped waiting.
+  }
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === BRIDGE_ALARM) connectBridge(); });
+void chrome.alarms.get(BRIDGE_ALARM).then(async (alarm) => {
+  if (!alarm) await chrome.alarms.create(BRIDGE_ALARM, { periodInMinutes: 1 });
+});
+connectBridge();
 
 // ---- download capture ----
 // The browser download is paused (not cancelled) while Fluxer probes the URL. If Fluxer declines —

@@ -16,11 +16,14 @@ public sealed partial class SiteRow(Action changed) : ObservableObject
     [ObservableProperty] private decimal? _maxConnections;
     [ObservableProperty] private string _userAgent = "";
     [ObservableProperty] private string _referrer = "";
+    [ObservableProperty] private string _cookies = "";
     [ObservableProperty] private decimal? _speedMb;
     public bool Loading { get; set; }
     // The stored blob is reused while the password is unchanged, so saving other settings does not re-encrypt it.
     private string? _blob;
     private string _loadedPassword = "";
+    private string? _cookieBlob;
+    private string _loadedCookies = "";
 
     protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
     {
@@ -30,13 +33,14 @@ public sealed partial class SiteRow(Action changed) : ObservableObject
 
     public static SiteRow From(SiteRule r, Action changed)
     {
-        var row = new SiteRow(changed) { Loading = true, _blob = r.PasswordProtected };
+        var row = new SiteRow(changed) { Loading = true, _blob = r.PasswordProtected, _cookieBlob = r.CookiesProtected };
         row.Host = r.Host;
         row.UserName = r.UserName ?? "";
         row.Password = row._loadedPassword = r.Password ?? "";
         row.MaxConnections = r.MaxConnections;
         row.UserAgent = r.UserAgent ?? "";
         row.Referrer = r.Referrer ?? "";
+        row.Cookies = row._loadedCookies = r.Cookies ?? "";
         row.SpeedMb = Math.Round((decimal)r.SpeedLimit / MB, 2);
         row.Loading = false;
         return row;
@@ -58,6 +62,12 @@ public sealed partial class SiteRow(Action changed) : ObservableObject
         {
             rule.Password = Password.Length > 0 ? Password : null;
             (_blob, _loadedPassword) = (rule.PasswordProtected, Password);
+        }
+        if (Cookies == _loadedCookies) rule.CookiesProtected = _cookieBlob;
+        else
+        {
+            rule.Cookies = Cookies;
+            (_cookieBlob, _loadedCookies) = (rule.CookiesProtected, Cookies);
         }
         return rule;
     }

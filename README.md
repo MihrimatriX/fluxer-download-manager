@@ -14,10 +14,11 @@ Fluxer is a download manager for Windows. It splits HTTP downloads across severa
 - A tray window with live speed, a mini graph, running downloads, a box for pasting links and one button that pauses or resumes everything.
 - Deleting is undoable for 6 seconds, and files stay on disk unless you pick "Delete with files…" from the context menu.
 - Optional clipboard monitoring for copied file links and magnets, and a watch folder that adds any `.torrent` saved into it.
+- Copied links that need the site's session: when a pasted link answers with a sign-in or "cookies not found" page, Fluxer retries it with the site's own Referer and then with the browser's cookies for that link, which the extension hands over through a persistent native messaging port (you can turn this off in the extension's settings). A per-site cookie field covers browsers without the extension.
 - Torrent RSS feeds: new items in RSS or Atom feeds are added on a timer, with per-feed include/exclude filters (regex). Items already in a feed when you add it are skipped.
 - Finished downloads are handed to your antivirus through Windows Attachment Services, the way browsers do.
 - Editable categories (extensions, sites, folder) and your own ones, tags, and named queues with their own times, days, concurrency and when-done action.
-- Per-site settings (login, connection cap, User-Agent, Referer, speed limit) and smart speed: a slower profile while you work in another program, a hold on low battery, and a rolling traffic quota.
+- Per-site settings (login, connection cap, User-Agent, Referer, cookies, speed limit) and smart speed: a slower profile while you work in another program, a hold on low battery, and a rolling traffic quota.
 - Batch link patterns (`file_[001-120].jpg`), a warning for links already in the list, a site crawler that lists the files a site links to, and a floating drop target.
 - Finished archives can be unpacked (zip, rar, 7z, tar, split sets, a password list), and a program or webhook can run when a download finishes.
 - Statistics: today, week, month and all time, the last 24 hours and a 12-month heatmap.

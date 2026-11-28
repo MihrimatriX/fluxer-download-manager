@@ -65,6 +65,61 @@ public static class HttpProbe
         return (second, plain);
     }
 
+    /// The User-Agent and cookies each browser with the extension would send with a URL (the cookie bridge).
+    public delegate Task<IReadOnlyList<RequestContext>> BrowserContexts(string url, CancellationToken ct);
+
+    /// For a link without the browser's session (typed, pasted, copied): when the server answers with a web page
+    /// or refuses it (sign-in, "cookies not found", hotlink protection), ask again the way the browser would:
+    /// first with the site's own address as Referer, then with each connected browser's cookies for that link.
+    /// The context that got the file is returned, so the download sends the same headers.
+    public static async Task<(ProbeResult Result, RequestContext? Context)> RunWithRescueAsync(
+        HttpEngine engine, string url, RequestContext? ctx, BrowserContexts? browsers, CancellationToken ct)
+    {
+        var first = await RunWithFallbackAsync(engine, url, ctx, ct);
+        if (!NeedsSession(first.Result) || !string.IsNullOrEmpty(ctx?.Cookies)) return first;
+
+        var origin = SiteOrigin(url);
+        var withOrigin = string.IsNullOrEmpty(ctx?.Referrer) && origin is not null;
+        if (withOrigin)
+        {
+            var r = await RunWithFallbackAsync(engine, url, (ctx ?? new(null, null, null)) with { Referrer = origin }, ct);
+            if (Found(r.Result)) return Rescued(r, "site Referer");
+        }
+
+        if (browsers is null) return first;
+        IReadOnlyList<RequestContext> contexts;
+        try { contexts = await browsers(url, ct); }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            Serilog.Log.Information("Browser cookies for {Host}: {Error}", new Uri(url).Host, e.Message);
+            return first;
+        }
+        foreach (var b in contexts.Where(b => !string.IsNullOrEmpty(b.Cookies)))
+        {
+            var session = new RequestContext(ctx?.Referrer, b.UserAgent ?? ctx?.UserAgent, b.Cookies);
+            var r = await RunWithFallbackAsync(engine, url, session, ct);
+            if (Found(r.Result)) return Rescued(r, "browser cookies");
+            if (!withOrigin) continue;
+            r = await RunWithFallbackAsync(engine, url, session with { Referrer = origin }, ct);
+            if (Found(r.Result)) return Rescued(r, "browser cookies and site Referer");
+        }
+        return first;
+
+        static bool Found(ProbeResult p) => p.Kind is ProbeKind.File or ProbeKind.Torrent;
+        (ProbeResult, RequestContext?) Rescued((ProbeResult, RequestContext?) r, string how)
+        {
+            Serilog.Log.Information("Probe of {Host}: got the file with {How}", new Uri(url).Host, how);
+            return r;
+        }
+    }
+
+    /// A page instead of the file, or a refusal that a session or a Referer can turn around.
+    internal static bool NeedsSession(ProbeResult p) => p.Kind == ProbeKind.Html || p is { Kind: ProbeKind.Error, Status: 401 or 403 };
+
+    /// "https://host/" (with a non-default port), what a page on that site sends as its Referer.
+    internal static string? SiteOrigin(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? u.GetLeftPart(UriPartial.Authority) + "/" : null;
+
     internal static ProbeKind Classify(string? mediaType, ReadOnlySpan<byte> head)
     {
         if (mediaType is "application/x-bittorrent" || LooksLikeTorrent(head)) return ProbeKind.Torrent;

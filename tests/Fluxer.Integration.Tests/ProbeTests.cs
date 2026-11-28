@@ -56,6 +56,90 @@ public sealed class ProbeTests
         Assert.Equal("got-html", d.Record.Error);
         Assert.Empty(Directory.GetFiles(h.Dir, "*.html"));
     }
+
+    [Fact]
+    public async Task Rescue_AsksAgainWithTheSitesOwnAddressAsReferer()
+    {
+        await using var server = await FakeServer.StartAsync();
+        server.RequireOwnReferer = true;
+        using var http = new HttpEngine();
+
+        var (result, ctx) = await HttpProbe.RunWithRescueAsync(http, server.Url(), null, null, CancellationToken.None);
+
+        Assert.Equal(ProbeKind.File, result.Kind);
+        Assert.Equal(server.BaseUrl + "/", ctx?.Referrer);
+    }
+
+    [Fact]
+    public async Task Rescue_BorrowsTheBrowsersCookies_ForAPastedLink()
+    {
+        await using var server = await FakeServer.StartAsync();
+        server.RequireCookie = "sid=1";
+        using var http = new HttpEngine();
+        string? asked = null;
+        HttpProbe.BrowserContexts browsers = (url, _) =>
+        {
+            asked = url;
+            // A browser without that site's cookies, and one that is signed in there.
+            return Task.FromResult<IReadOnlyList<RequestContext>>([new(null, "Edge/1", null), new(null, "Firefox/1", "lang=tr; sid=1")]);
+        };
+
+        var (result, ctx) = await HttpProbe.RunWithRescueAsync(http, server.Url(), null, browsers, CancellationToken.None);
+
+        Assert.Equal(server.Url(), asked);
+        Assert.Equal(ProbeKind.File, result.Kind);
+        Assert.Equal("lang=tr; sid=1", ctx?.Cookies);
+        Assert.Equal("Firefox/1", ctx?.UserAgent);   // the cookies belong to that browser's session
+    }
+
+    [Fact]
+    public async Task Rescue_CombinesCookiesAndReferer_WhenTheSiteWantsBoth()
+    {
+        await using var server = await FakeServer.StartAsync();
+        server.RequireCookie = "sid=1";
+        server.RequireOwnReferer = true;
+        using var http = new HttpEngine();
+
+        var (result, ctx) = await HttpProbe.RunWithRescueAsync(http, server.Url(), null,
+            (_, _) => Task.FromResult<IReadOnlyList<RequestContext>>([new(null, null, "sid=1")]), CancellationToken.None);
+
+        Assert.Equal(ProbeKind.File, result.Kind);
+        Assert.Equal("sid=1", ctx?.Cookies);
+        Assert.Equal(server.BaseUrl + "/", ctx?.Referrer);
+    }
+
+    [Fact]
+    public async Task Rescue_KeepsThePage_WhenNothingHelps_AndLeavesBrowserCapturesAlone()
+    {
+        await using var server = await FakeServer.StartAsync();
+        server.RequireCookie = "sid=1";
+        using var http = new HttpEngine();
+        var calls = 0;
+        HttpProbe.BrowserContexts browsers = (_, _) => { calls++; return Task.FromResult<IReadOnlyList<RequestContext>>([]); };
+
+        var (result, ctx) = await HttpProbe.RunWithRescueAsync(http, server.Url(), null, browsers, CancellationToken.None);
+        Assert.Equal(ProbeKind.Html, result.Kind);
+        Assert.Null(ctx);
+        Assert.Equal(1, calls);
+
+        // A capture already carries the browser's session: asking the browser again would not change anything.
+        (result, _) = await HttpProbe.RunWithRescueAsync(http, server.Url(), new RequestContext("https://page/", "Chrome/1", "sid=0"), browsers, CancellationToken.None);
+        Assert.Equal(ProbeKind.Html, result.Kind);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task Rescue_SurvivesABrowserBridgeThatFails()
+    {
+        await using var server = await FakeServer.StartAsync();
+        server.RequireCookie = "sid=1";
+        using var http = new HttpEngine();
+
+        var (result, _) = await HttpProbe.RunWithRescueAsync(http, server.Url(), null,
+            (_, _) => throw new IOException("pipe broken"), CancellationToken.None);
+
+        Assert.Equal(ProbeKind.Html, result.Kind);
+    }
 }
 
 public sealed class QueueOrderTests

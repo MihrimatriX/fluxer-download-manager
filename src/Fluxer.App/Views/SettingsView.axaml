@@ -569,6 +569,8 @@
                         <TextBox Text="{Binding UserAgent}" PlaceholderText="{x:Static app:Strings.SiteUserAgent}" FontSize="12" AutomationProperties.Name="{x:Static app:Strings.SiteUserAgent}" />
                         <TextBox Grid.Column="1" Text="{Binding Referrer}" PlaceholderText="{x:Static app:Strings.SiteReferrer}" FontSize="12" AutomationProperties.Name="{x:Static app:Strings.SiteReferrer}" />
                       </Grid>
+                      <TextBox Text="{Binding Cookies}" PasswordChar="●" PlaceholderText="{x:Static app:Strings.SiteCookies}" FontSize="12"
+                               AutomationProperties.Name="{x:Static app:Strings.SiteCookies}" ToolTip.Tip="{x:Static app:Strings.SiteCookiesTip}" />
                       <WrapPanel Orientation="Horizontal">
                         <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,20,0">
                           <TextBlock Text="{x:Static app:Strings.SiteConnections}" VerticalAlignment="Center" ToolTip.Tip="{x:Static app:Strings.SiteZeroTip}" />

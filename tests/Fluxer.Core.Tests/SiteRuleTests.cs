@@ -51,6 +51,39 @@ public sealed class SiteRuleTests
         Assert.Equal("Basic " + Convert.ToBase64String("ali:gizli:şifre"u8.ToArray()), rule.Authorization());
     }
 
+    [Theory]
+    [InlineData("Cookie: sid=1; lang=tr", "sid=1; lang=tr")]
+    [InlineData("  sid=1; lang=tr\r\n", "sid=1; lang=tr")]
+    [InlineData("cookie:sid=1", "sid=1")]
+    [InlineData("   ", null)]
+    [InlineData(null, null)]
+    public void Cookies_AcceptAPastedHeaderLineOrTheValueAlone(string? pasted, string? stored)
+    {
+        Assert.Equal(stored, SiteRule.NormalizeCookies(pasted));
+    }
+
+    [Fact]
+    public void NewRequest_BrowserCookiesWin_RuleCookiesOnlyFillAGap()
+    {
+        // Like the password, the cookies are DPAPI-encrypted, which exists only on Windows.
+        if (!OperatingSystem.IsWindows()) return;
+        var rule = new SiteRule { Host = "example.org", Cookies = "Cookie: sid=rule" };
+        Assert.Equal("sid=rule", rule.Cookies);
+
+        using var pasted = HttpEngine.NewRequest(HttpMethod.Get, "https://example.org/f", null, rule);
+        Assert.Equal("sid=rule", string.Join("; ", pasted.Headers.GetValues("Cookie")));
+
+        using var captured = HttpEngine.NewRequest(HttpMethod.Get, "https://example.org/f", new RequestContext(null, null, "sid=browser"), rule);
+        Assert.Equal("sid=browser", string.Join("; ", captured.Headers.GetValues("Cookie")));
+    }
+
+    [Fact]
+    public void NewRequest_WithoutCookies_SendsNone()
+    {
+        using var req = HttpEngine.NewRequest(HttpMethod.Get, "https://example.org/f", null, new SiteRule { Host = "example.org" });
+        Assert.False(req.Headers.Contains("Cookie"));
+    }
+
     [Fact]
     public void Password_FromAnotherMachineOrAGarbledFile_IsJustMissing()
     {

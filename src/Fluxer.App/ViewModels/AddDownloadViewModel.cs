@@ -245,6 +245,9 @@ public sealed partial class AddDownloadViewModel : ObservableObject
 
     public bool HasPages => Items.Any(i => i.Kind == ProbeKind.Html);
 
+    /// Asks the connected browsers for their cookies (AppHost.BrowserContextsAsync); null in tests.
+    public HttpProbe.BrowserContexts? Browsers { get; init; }
+
     public ObservableCollection<AddItem> Items { get; } = [];
     public IReadOnlyList<CategoryChip> Categories { get; }
     public IReadOnlyList<string> RecentFolders { get; }
@@ -383,7 +386,8 @@ public sealed partial class AddDownloadViewModel : ObservableObject
         {
             await Parallel.ForEachAsync(items, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (item, token) =>
             {
-                var (p, used) = await HttpProbe.RunWithFallbackAsync(_http, item.Url, item.Context, token);
+                // A pasted link that gets a sign-in page borrows the browser's session for it (cookie bridge).
+                var (p, used) = await HttpProbe.RunWithRescueAsync(_http, item.Url, item.Context, Browsers, token);
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     item.Context = used;
