@@ -553,9 +553,12 @@ public sealed partial class AppHost(App app, IClassicDesktopStyleApplicationLife
                 Dispatcher.UIThread.Post(() => _ = Guard(Flows.MediaAsync(this, page.PageUrl, page.Cookies, referrer)));
                 return accepted;
             case MessageTypes.DownloadBatch when msg.PayloadAs<DownloadBatch>() is { } batch:
-                var ctx = new RequestContext(batch.Referrer ?? batch.PageUrl, batch.UserAgent, CookieHeader(batch.Cookies));
-                var urls = batch.Items.Select(i => i.Url).Distinct().ToList();
-                Dispatcher.UIThread.Post(() => _ = Guard(Flows.NewDownloadAsync(this, urls, ctx)));
+                var batchRef = batch.Referrer ?? batch.PageUrl;
+                var entries = batch.Cookies is { Length: > 0 } ? batch.Cookies.Select(ToEntry).ToList() : null;
+                var pageCtx = new RequestContext(batchRef, batch.UserAgent, CookieHeaderFor(entries, batch.PageUrl));
+                var items = batch.Items.DistinctBy(i => i.Url).Select(i => new ViewModels.Captured(
+                    i.Url, i.FileName, new RequestContext(batchRef, batch.UserAgent, CookieHeaderFor(entries, i.Url)))).ToList();
+                Dispatcher.UIThread.Post(() => _ = Guard(Flows.NewDownloadAsync(this, items, pageCtx)));
                 return accepted;
             case MessageTypes.PageResources when msg.PayloadAs<PageResources>() is { } res:
                 Dispatcher.UIThread.Post(() => _ = Guard(Flows.GrabAsync(this, res)));
@@ -644,6 +647,14 @@ public sealed partial class AppHost(App app, IClassicDesktopStyleApplicationLife
     public static string? CookieHeader(CookieDto[]? cookies) =>
         cookies is { Length: > 0 } ? Cookies.ToHeader(cookies.Select(ToEntry)) : null;
 
+    private static string? CookieHeaderFor(IReadOnlyList<CookieEntry>? entries, string url)
+    {
+        if (entries is not { Count: > 0 }) return null;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return Cookies.ToHeader(entries);
+        var matched = Cookies.ForUrl(entries, u);
+        return matched.Count > 0 ? Cookies.ToHeader(matched) : null;
+    }
+
     public static string? NetscapeCookies(CookieDto[]? cookies) =>
         cookies is { Length: > 0 } ? Cookies.ToNetscape(cookies.Select(ToEntry)) : null;
 
@@ -695,20 +706,21 @@ public sealed partial class AppHost(App app, IClassicDesktopStyleApplicationLife
             return Reply("accepted");
         }
 
-        var ctx = new RequestContext(add.Referrer, add.UserAgent, CookieHeader(add.Cookies));
-        var (probe, workingCtx) = await HttpProbe.RunWithFallbackAsync(Engine.Http, add.Url, ctx, CancellationToken.None);
-        ctx = workingCtx ?? ctx;
-        var host = Uri.TryCreate(add.Url, UriKind.Absolute, out var u) ? u.Host : "?";
+        var fromMenu = add.Source == "context-menu";
+        var entries = add.Cookies is { Length: > 0 } ? add.Cookies.Select(ToEntry).ToList() : null;
+        HttpProbe.BrowserContexts? browsers = fromMenu && !add.Incognito ? BrowserContextsAsync : null;
+        var (effectiveUrl, probe, ctx) = await HttpProbe.RunCapturedAsync(
+            Engine.Http, add.Url, add.FinalUrl, add.Referrer, add.TabUrl, add.UserAgent, entries, browsers, CancellationToken.None);
+        var host = Uri.TryCreate(effectiveUrl, UriKind.Absolute, out var u) ? u.Host : "?";
         Log.Information("Browser {Source} from {Host}: probe {Kind} HTTP {Status} {Mime}", add.Source, host, probe.Kind, probe.Status, probe.MediaType);
 
-        var fromMenu = add.Source == "context-menu";
         var expectsHtml = FileNameResolver.IsHtml(add.Mime)
                           || add.FileName?.EndsWith(".html", StringComparison.OrdinalIgnoreCase) == true
                           || add.FileName?.EndsWith(".htm", StringComparison.OrdinalIgnoreCase) == true;
         switch (probe.Kind)
         {
             case ProbeKind.Torrent when fromMenu:
-                Dispatcher.UIThread.Post(() => _ = Guard(Flows.TorrentFromUrlAsync(this, add.Url, ctx)));
+                Dispatcher.UIThread.Post(() => _ = Guard(Flows.TorrentFromUrlAsync(this, effectiveUrl, ctx)));
                 return Reply("accepted");
             case ProbeKind.Torrent:
                 return Reply("rejected", "torrent");          // browser finishes it, then sends torrentPath
@@ -721,7 +733,7 @@ public sealed partial class AppHost(App app, IClassicDesktopStyleApplicationLife
                 return Reply("rejected", "unreachable");
         }
 
-        Dispatcher.UIThread.Post(() => _ = Guard(OnBrowserDownloadAsync(add, ctx, probe)));
+        Dispatcher.UIThread.Post(() => _ = Guard(OnBrowserDownloadAsync(add, effectiveUrl, ctx, probe)));
         return Reply("accepted");
     }
 
@@ -740,20 +752,20 @@ public sealed partial class AppHost(App app, IClassicDesktopStyleApplicationLife
         }
     }
 
-    private async Task OnBrowserDownloadAsync(DownloadAdd add, RequestContext ctx, ProbeResult probe)
+    private async Task OnBrowserDownloadAsync(DownloadAdd add, string effectiveUrl, RequestContext ctx, ProbeResult probe)
     {
-        var name = add.FileName ?? probe.FileName ?? FileNameResolver.Resolve(null, new Uri(add.FinalUrl ?? add.Url), add.Mime);
+        var name = add.FileName ?? probe.FileName ?? FileNameResolver.Resolve(null, new Uri(add.FinalUrl ?? effectiveUrl), add.Mime);
 
         // An expired download waiting for a fresh link? Never attach without asking.
         foreach (var candidate in Engine.Queue.FindRefreshCandidates(name, add.TotalBytes ?? probe.Size).OfType<HttpDownload>())
         {
             var attach = await Dialogs.ConfirmAsync(Owner, Strings.LinkMatchTitle,
                 string.Format(CultureInfo.CurrentCulture, Strings.LinkMatchBody, candidate.FileName), Strings.LinkMatchAttach, Strings.LinkMatchNew);
-            if (attach && await Flows.RefreshLinkAsync(this, candidate, add.Url, ctx)) return;
+            if (attach && await Flows.RefreshLinkAsync(this, candidate, effectiveUrl, ctx)) return;
             break;
         }
 
-        await Flows.NewDownloadAsync(this, [new ViewModels.Captured(add.Url, add.FileName, ctx, probe)], ctx, night: add.Queue == "night");
+        await Flows.NewDownloadAsync(this, [new ViewModels.Captured(effectiveUrl, add.FileName, ctx, probe)], ctx, night: add.Queue == "night");
     }
 
     [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]

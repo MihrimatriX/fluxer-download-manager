@@ -194,7 +194,7 @@ public static class Flows
         var wasRunning = queue.IsRunning(d.Id);
         if (wasRunning) await queue.PauseAsync(d.Id);
 
-        var check = await CheckAsync();
+        var (check, usedCtx) = await CheckAsync();
         if (check is null)
         {
             if (wasRunning) queue.Resume(d.Id);   // the old link was still working
@@ -212,33 +212,34 @@ public static class Flows
                 return false;
             }
             if (queue.IsRunning(d.Id)) await queue.PauseAsync(d.Id);   // resumed while the dialog was open
-            d.ApplyNewLink(url, ctx, check);
+            d.ApplyNewLink(url, usedCtx, check);
             d.ResetForRestart();
         }
         else
         {
             if (queue.IsRunning(d.Id)) await queue.PauseAsync(d.Id);
-            d.ApplyNewLink(url, ctx, check);
+            d.ApplyNewLink(url, usedCtx, check);
         }
         queue.Resume(d.Id);
         return true;
 
-        async Task<LinkCheck?> CheckAsync()
+        async Task<(LinkCheck? Check, RequestContext? Context)> CheckAsync()
         {
             LinkCheck c;
+            RequestContext? resolvedCtx;
             try
             {
-                c = await Dialogs.BusyAsync(host.Owner, Strings.RefreshLinkTitle, Strings.CheckingLink,
-                    _ => d.CheckNewLinkAsync(url, ctx, CancellationToken.None));
+                (c, resolvedCtx) = await Dialogs.BusyAsync(host.Owner, Strings.RefreshLinkTitle, Strings.CheckingLink,
+                    _ => d.CheckNewLinkWithRescueAsync(url, ctx, host.BrowserContextsAsync, CancellationToken.None));
             }
             catch (Exception e)
             {
                 await Dialogs.MessageAsync(host.Owner, Strings.RefreshLinkTitle, $"{Strings.LinkUnreachable}\n{e.Message}");
-                return null;
+                return (null, null);
             }
-            if (!c.Reachable) { await Dialogs.MessageAsync(host.Owner, Strings.RefreshLinkTitle, Strings.LinkUnreachable); return null; }
-            if (!c.SizeMatches) { await Dialogs.MessageAsync(host.Owner, Strings.RefreshLinkTitle, Strings.LinkSizeMismatch); return null; }
-            return c;
+            if (!c.Reachable) { await Dialogs.MessageAsync(host.Owner, Strings.RefreshLinkTitle, Strings.LinkUnreachable); return (null, null); }
+            if (!c.SizeMatches) { await Dialogs.MessageAsync(host.Owner, Strings.RefreshLinkTitle, Strings.LinkSizeMismatch); return (null, null); }
+            return (c, resolvedCtx);
         }
     }
 

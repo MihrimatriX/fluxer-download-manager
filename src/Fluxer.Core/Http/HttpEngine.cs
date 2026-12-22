@@ -20,6 +20,8 @@ public sealed class HttpEngine : IDisposable
     public static Func<string, Downloads.SiteRule?>? SiteRules { get; set; }
     public TokenBucket GlobalBucket { get; } = new();
 
+    internal static readonly HttpRequestOptionsKey<string> RedirectCookiesKey = new("Fluxer.RedirectCookies");
+
     /// Proxy changes need a new handler; in-flight requests keep the old one until they finish.
     public void SetProxy(string? proxy) => _client = Build(proxy);
 
@@ -30,8 +32,7 @@ public sealed class HttpEngine : IDisposable
             // Range offsets refer to the encoded entity; decompression would corrupt them.
             AutomaticDecompression = DecompressionMethods.None,
             UseCookies = false,                 // cookies are per download, sent as a header
-            AllowAutoRedirect = true,           // final URL read from response.RequestMessage
-            MaxAutomaticRedirections = 10,
+            AllowAutoRedirect = false,          // RedirectHandler follows redirects and carries Set-Cookie forward
             MaxConnectionsPerServer = 256,      // per-download limits are ours
             ConnectTimeout = TimeSpan.FromSeconds(20),
             PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
@@ -44,7 +45,165 @@ public sealed class HttpEngine : IDisposable
             handler.Proxy = new WebProxy(proxy);
             handler.UseProxy = true;
         }
-        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+        return new HttpClient(new RedirectHandler(handler)) { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
+    internal static bool SameSite(Uri a, Uri b) =>
+        string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase) || SiteCrawler.SameSite(a, b);
+
+    /// Merges cookies acquired from Set-Cookie during redirects on top of the initial Cookie header,
+    /// replacing any cookie whose name was updated by the server.
+    internal static string? MergeCookies(string? baseHeader, CookieCollection updates)
+    {
+        var pairs = new List<(string Name, string Value)>();
+        if (!string.IsNullOrWhiteSpace(baseHeader))
+        {
+            foreach (var part in baseHeader.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var eq = part.IndexOf('=');
+                if (eq <= 0) continue;
+                var name = part[..eq].Trim();
+                var val = part[(eq + 1)..].Trim();
+                var idx = pairs.FindIndex(p => string.Equals(p.Name, name, StringComparison.Ordinal));
+                if (idx >= 0) pairs[idx] = (name, val);
+                else pairs.Add((name, val));
+            }
+        }
+        foreach (Cookie c in updates)
+        {
+            var idx = pairs.FindIndex(p => string.Equals(p.Name, c.Name, StringComparison.Ordinal));
+            if (idx >= 0) pairs[idx] = (c.Name, c.Value);
+            else pairs.Add((c.Name, c.Value));
+        }
+        return pairs.Count == 0 ? null : string.Join("; ", pairs.Select(p => $"{p.Name}={p.Value}"));
+    }
+
+    /// Follows HTTP redirects per request with an isolated CookieContainer so Set-Cookie headers
+    /// issued mid-redirect (download portals, auth bounces) reach the next hop, while never leaking
+    /// the original site's cookies or Authorization header to unrelated hosts.
+    private sealed class RedirectHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        private const int MaxRedirects = 10;
+
+        protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var initialUri = request.RequestUri!;
+            var initialCookie = ReadCookieHeader(request);
+            var jar = new CookieContainer();
+            var jarTouched = false;
+            var current = request;
+
+            for (var hops = 0; ; hops++)
+            {
+                HttpResponseMessage resp;
+                try { resp = base.Send(current, cancellationToken); }
+                catch
+                {
+                    if (!ReferenceEquals(current, request)) current.Dispose();
+                    throw;
+                }
+                if (!TryPrepareNext(resp, current, initialUri, initialCookie, jar, ref jarTouched, hops, out var next))
+                    return resp;
+                resp.Dispose();
+                if (!ReferenceEquals(current, request))
+                {
+                    if (ReferenceEquals(current.Content, next!.Content)) current.Content = null;
+                    current.Dispose();
+                }
+                current = next!;
+            }
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var initialUri = request.RequestUri!;
+            var initialCookie = ReadCookieHeader(request);
+            var jar = new CookieContainer();
+            var jarTouched = false;
+            var current = request;
+
+            for (var hops = 0; ; hops++)
+            {
+                HttpResponseMessage resp;
+                try { resp = await base.SendAsync(current, cancellationToken).ConfigureAwait(false); }
+                catch
+                {
+                    if (!ReferenceEquals(current, request)) current.Dispose();
+                    throw;
+                }
+                if (!TryPrepareNext(resp, current, initialUri, initialCookie, jar, ref jarTouched, hops, out var next))
+                    return resp;
+                resp.Dispose();
+                if (!ReferenceEquals(current, request))
+                {
+                    if (ReferenceEquals(current.Content, next!.Content)) current.Content = null;
+                    current.Dispose();
+                }
+                current = next!;
+            }
+        }
+
+        private static bool TryPrepareNext(HttpResponseMessage resp, HttpRequestMessage current, Uri initialUri, string? initialCookie,
+            CookieContainer jar, ref bool jarTouched, int hops, out HttpRequestMessage? next)
+        {
+            next = null;
+            if (hops >= MaxRedirects || !IsRedirect(resp.StatusCode) || resp.Headers.Location is not { } loc) return false;
+            var currentUri = current.RequestUri!;
+            var nextUri = loc.IsAbsoluteUri ? loc : new Uri(currentUri, loc);
+            if (nextUri.Scheme is not ("http" or "https")) return false;
+            if (string.Equals(currentUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(nextUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (resp.Headers.TryGetValues("Set-Cookie", out var setCookies))
+            {
+                foreach (var sc in setCookies)
+                {
+                    try { jar.SetCookies(currentUri, sc); jarTouched = true; }
+                    catch (CookieException) { }
+                }
+            }
+
+            var method = resp.StatusCode == HttpStatusCode.SeeOther
+                         || (resp.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Found && current.Method == HttpMethod.Post)
+                ? HttpMethod.Get
+                : current.Method;
+
+            var req = new HttpRequestMessage(method, nextUri)
+            {
+                Version = current.Version,
+                VersionPolicy = current.VersionPolicy,
+            };
+            if (current.Content is not null && method == current.Method) req.Content = current.Content;
+
+            var sameOrigin = Uri.Compare(currentUri, nextUri, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
+            foreach (var h in current.Headers)
+            {
+                if (h.Key.Equals("Host", StringComparison.OrdinalIgnoreCase)
+                    || h.Key.Equals("Cookie", StringComparison.OrdinalIgnoreCase)
+                    || (!sameOrigin && h.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                req.Headers.TryAddWithoutValidation(h.Key, h.Value);
+            }
+
+            var baseCookie = SameSite(initialUri, nextUri)
+                ? initialCookie
+                : SiteRules?.Invoke(nextUri.Host) is { CookiesProtected: not null } nextRule ? nextRule.Cookies : null;
+            var updates = jar.GetCookies(nextUri);
+            var merged = MergeCookies(baseCookie, updates);
+            if (!string.IsNullOrEmpty(merged)) req.Headers.TryAddWithoutValidation("Cookie", merged);
+            if (jarTouched && updates.Count > 0 && !string.IsNullOrEmpty(merged)) req.Options.Set(RedirectCookiesKey, merged);
+
+            next = req;
+            return true;
+        }
+
+        private static bool IsRedirect(HttpStatusCode code) => code is
+            HttpStatusCode.MultipleChoices or HttpStatusCode.MovedPermanently or HttpStatusCode.Found
+            or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
+
+        private static string? ReadCookieHeader(HttpRequestMessage req) =>
+            req.Headers.TryGetValues("Cookie", out var values) ? string.Join("; ", values) : null;
     }
 
     /// RFC 8305-style connect: the default handler tries addresses one after another, so a host

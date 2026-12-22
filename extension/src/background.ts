@@ -2,10 +2,10 @@
 import { categoryOfName, nameOf, toBatchLinks } from './batch';
 import {
   DEFAULT_SETTINGS, RecentUrls, askAnswer, basename, bumpDaily, buildInterceptMessage, buildTorrentFileMessage, canAsk,
-  decide, formatBytes, isAddable, isHttp, localDay, outcomeOf, rejectReason, sentCount, toCookieDto,
+  decide, formatBytes, isAddable, isHttp, localDay, outcomeOf, rejectReason, sentCount,
   type DailyCount, type Outcome, type Settings,
 } from './capture';
-import { BRIDGE_ALARM, cookiesReply, parseCookiesGet } from './bridge';
+import { BRIDGE_ALARM, collectCookies, cookiesReply, parseCookiesGet, topLevelSiteOf } from './bridge';
 import { truncateToFit } from './collector';
 import { addHit, applyMaster, classifyMedia, mediaKey, parseHlsMaster, pickForVideo, type HlsMaster, type MediaHit, type TabMedia } from './media';
 import {
@@ -94,19 +94,12 @@ function notifyOutcome(outcome: Outcome, prefix: 'fallback' | 'send'): void {
   notify(outcome === 'update' ? 'updateRequired' : prefix + (outcome === 'unreachable' ? 'Unreachable' : 'Failed'));
 }
 
-async function cookiesFor(urls: (string | undefined)[], tabId?: number): Promise<CookieDto[]> {
+async function cookiesFor(urls: (string | undefined)[], tabId?: number, topLevelUrl?: string): Promise<CookieDto[]> {
   // The tab's cookie store matters for incognito; without a tab we fall back to the default store.
   const storeId = tabId === undefined
     ? undefined
     : (await chrome.cookies.getAllCookieStores()).find((s) => s.tabIds.includes(tabId))?.id;
-  const out = new Map<string, CookieDto>();
-  for (const url of new Set(urls)) {
-    if (!url || !isHttp(url)) continue;
-    for (const c of await chrome.cookies.getAll(storeId ? { url, storeId } : { url })) {
-      out.set(`${c.name}|${c.domain}|${c.path}`, toCookieDto(c));
-    }
-  }
-  return [...out.values()];
+  return collectCookies((d) => chrome.cookies.getAll(d), urls, { storeId, topLevelSite: topLevelSiteOf(topLevelUrl) });
 }
 
 // The active tab of the last focused window (matched on incognito): the fallback for "the tab" of a download.
@@ -219,7 +212,7 @@ async function onDownloadCreated(item: chrome.downloads.DownloadItem): Promise<v
   if (canAsk(paused, tab) && (await askOnPage(tab!.id!, paused)) === 'browser') return handBack(item, 'ok');
 
   const msg = buildInterceptMessage(paused, {
-    cookies: await cookiesFor([item.url, item.finalUrl], tab?.id),
+    cookies: await cookiesFor([item.url, item.finalUrl], tab?.id, tab?.url ?? paused.referrer),
     userAgent: navigator.userAgent,
     tabUrl: tab?.url,
   });
@@ -357,7 +350,7 @@ async function onMenu(info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.T
       pageUrl: pageUrl!,
       title: tab?.title,
       referrer: pageUrl,
-      cookies: await cookiesFor([pageUrl], tab?.id),
+      cookies: await cookiesFor([pageUrl], tab?.id, pageUrl),
     });
     return notifyOutcome(outcomeOf(await trySend(msg)), 'send');
   }
@@ -375,7 +368,7 @@ async function onMenu(info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.T
       ...ctx,
       pageUrl: page.pageUrl,
       referrer: page.pageUrl,
-      cookies: await cookiesFor([page.pageUrl], tab.id),
+      cookies: await cookiesFor([page.pageUrl], tab.id, page.pageUrl),
       resources: [],
     });
     msg.payload.resources = truncateToFit(page.resources, JSON.stringify(msg), MAX_REQUEST_BYTES);
@@ -527,7 +520,7 @@ async function addUrl(url: string, tab: chrome.tabs.Tab | undefined, referrer?: 
     source: 'context-menu',
     referrer,
     tabUrl: tab?.url,
-    cookies: await cookiesFor([url, referrer], tab?.id),
+    cookies: await cookiesFor([url, referrer], tab?.id, tab?.url ?? referrer),
     ...(queue && { queue }),
   });
   return outcomeOf(await trySend(msg), 'download.add.result');
@@ -542,7 +535,7 @@ async function sendMediaPage(tab: chrome.tabs.Tab, url: string, referrer = tab.u
     pageUrl: url,
     title: tab.title,
     referrer,
-    cookies: await cookiesFor([url, referrer, tab.url], tab.id),
+    cookies: await cookiesFor([url, referrer, tab.url], tab.id, tab.url ?? referrer),
   });
   return outcomeOf(await trySend(msg));
 }
@@ -572,7 +565,7 @@ async function sendBatch(tab: chrome.tabs.Tab, items: { url: string; fileName?: 
     pageUrl: tab.url!,
     referrer: tab.url,
     items: http,
-    cookies: await cookiesFor([tab.url, ...origins], tab.id),
+    cookies: await cookiesFor([tab.url, ...origins], tab.id, tab.url),
   });
   msg.payload.items = truncateToFit(http, JSON.stringify({ ...msg, payload: { ...msg.payload, items: [] } }), MAX_REQUEST_BYTES);
   return outcomeOf(await trySend(msg), 'download.add.result');

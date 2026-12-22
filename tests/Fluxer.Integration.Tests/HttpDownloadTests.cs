@@ -483,4 +483,38 @@ public sealed class HttpDownloadTests
         }
         Assert.True(File.GetAttributes(path).HasFlag(FileAttributes.SparseFile));
     }
+
+    [Fact]
+    public async Task RedirectWithSetCookie_MultiConnection_CompletesWithExactFile()
+    {
+        await using var server = await FakeServer.StartAsync();
+        server.Size = 2 * 1024 * 1024;
+        server.RateFor = _ => 2 * 1024 * 1024;
+        server.Redirects["/go"] = ("/dl/file.bin", ["dl_tok=ok; Path=/; HttpOnly"]);
+        server.RequireCookie = "dl_tok=ok";
+        using var h = new Harness();
+        var d = h.Create(server.BaseUrl + "/go", connections: 4);
+
+        await Harness.RunAsync(d);
+
+        Assert.Equal(DownloadState.Completed, d.Record.State);
+        Assert.Equal(server.Url(), d.Record.Http!.FinalUrl);
+        Assert.Equal(server.ExpectedSha256(), Harness.Sha(d.Record.FullPath));
+    }
+
+    [Fact]
+    public async Task RangeRejected_FallsBackToPlainGet_AndCompletes()
+    {
+        await using var server = await FakeServer.StartAsync();
+        server.Size = 256 * 1024;
+        server.RejectRangeStatus = 400;
+        using var h = new Harness();
+        var d = h.Create(server.Url(), connections: 4);
+
+        await Harness.RunAsync(d);
+
+        Assert.Equal(DownloadState.Completed, d.Record.State);
+        Assert.False(d.Record.Http!.Resumable);
+        Assert.Equal(server.ExpectedSha256(), Harness.Sha(d.Record.FullPath));
+    }
 }

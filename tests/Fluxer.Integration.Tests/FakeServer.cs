@@ -87,18 +87,33 @@ public sealed class FakeServer : IAsyncDisposable
     public string? RequireCookie { get; set; }
     /// The file only comes to a request from the site itself (hotlink protection); otherwise the sign-in page.
     public bool RequireOwnReferer { get; set; }
+    /// When > 0, any request carrying a Range header gets this HTTP status (simulates Range-hostile dynamic scripts).
+    public int RejectRangeStatus { get; set; }
     public const string SignInPage = "<!DOCTYPE html><html><body>Cookies not found. Please sign in.</body></html>";
 
     /// Extra static text responses by path (e.g. checksum files); "<…" is served as text/html.
     public Dictionary<string, string> Texts { get; } = [];
     /// Extra static binary responses by path (e.g. zip archives).
     public Dictionary<string, byte[]> Blobs { get; } = [];
+    /// Redirects by path: returns 302 with Location and optional Set-Cookie headers.
+    public Dictionary<string, (string Location, string[]? SetCookies)> Redirects { get; } = [];
+    /// Custom per-request hook; return true if handled.
+    public Func<HttpContext, Task<bool>>? Intercept { get; set; }
 
     private async Task HandleAsync(HttpContext ctx)
     {
         if (RejectUserAgentContaining is { } bad && ctx.Request.Headers.UserAgent.ToString().Contains(bad, StringComparison.Ordinal))
         {
             ctx.Abort(); // like a bot filter dropping "Chrome" requests that lack Chrome's TLS fingerprint
+            return;
+        }
+        if (Intercept is not null && await Intercept(ctx)) return;
+        if (Redirects.TryGetValue(ctx.Request.Path.Value ?? "", out var redir))
+        {
+            ctx.Response.StatusCode = 302;
+            ctx.Response.Headers.Location = redir.Location;
+            if (redir.SetCookies is not null)
+                foreach (var sc in redir.SetCookies) ctx.Response.Headers.Append("Set-Cookie", sc);
             return;
         }
         if (Texts.TryGetValue(ctx.Request.Path.Value ?? "", out var text))
@@ -120,6 +135,11 @@ public sealed class FakeServer : IAsyncDisposable
         {
             ctx.Response.ContentType = "text/html";
             await ctx.Response.WriteAsync(SignInPage);
+            return;
+        }
+        if (RejectRangeStatus > 0 && ctx.Request.Headers.ContainsKey("Range"))
+        {
+            ctx.Response.StatusCode = RejectRangeStatus;
             return;
         }
         var nth = Interlocked.Increment(ref Requests);

@@ -23,10 +23,12 @@ try
     if (msg.ProtocolVersion != Protocol.Version) return await ReplyAsync(Envelope.Error(id, ErrorCodes.ProtocolMismatch));
     if (Validate(msg) is { } problem) return await ReplyAsync(Envelope.Error(id, ErrorCodes.InvalidMessage, problem));
 
+    var appExe = Path.Combine(AppContext.BaseDirectory, "Fluxer.exe");
+
     // Never launches the app: the bridge waits for it instead, so a browser start does not start Fluxer.
     if (msg.Type == MessageTypes.BridgeHello)
     {
-        await BridgeRelay.RunAsync(stdin, stdout, body, ct => PipeClient.ConnectAsync(TimeSpan.FromSeconds(1), ct),
+        await BridgeRelay.RunAsync(stdin, stdout, body, ct => PipeClient.ConnectAsync(TimeSpan.FromSeconds(1), ct, appExe),
             TimeSpan.FromSeconds(3), CancellationToken.None);
         return 0;
     }
@@ -34,7 +36,7 @@ try
     // Status/ping must not launch the app (the popup polls them); real work does.
     var mayLaunch = msg.Type is MessageTypes.DownloadAdd or MessageTypes.PageSend or MessageTypes.PageResources or MessageTypes.DownloadBatch
         || msg.Type == MessageTypes.Command && msg.PayloadAs<Command>()?.Action == CommandActions.Show;
-    var reply = await RelayAsync(body, mayLaunch);
+    var reply = await RelayAsync(body, mayLaunch, appExe);
     if (reply is null) return await ReplyAsync(Envelope.Error(id, ErrorCodes.AppUnavailable));
     if (reply.Length > Protocol.MaxReplyBytes) return await ReplyAsync(Envelope.Error(id, ErrorCodes.Internal, "reply too large"));
     await Framing.WriteAsync(stdout, reply, CancellationToken.None);
@@ -89,21 +91,21 @@ static bool IsUrl(string? s, bool allowMagnet) =>
     (allowMagnet && s.StartsWith("magnet:?", StringComparison.OrdinalIgnoreCase) ||
      Uri.TryCreate(s, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps));
 
-static async Task<byte[]?> RelayAsync(byte[] body, bool mayLaunch)
+static async Task<byte[]?> RelayAsync(byte[] body, bool mayLaunch, string appExe)
 {
-    try { return await PipeClient.SendAsync(body, TimeSpan.FromMilliseconds(300), CancellationToken.None); }
+    try { return await PipeClient.SendAsync(body, TimeSpan.FromMilliseconds(300), CancellationToken.None, appExe); }
     catch (TimeoutException) when (mayLaunch) { }
-    catch (TimeoutException) { return null; }
+    catch (Exception e) when (e is TimeoutException or UnauthorizedAccessException) { return null; }
 
-    var app = Path.Combine(AppContext.BaseDirectory, "Fluxer.exe");
-    if (!File.Exists(app)) return null;
-    Process.Start(new ProcessStartInfo(app, "--background") { UseShellExecute = false })?.Dispose();
+    if (!File.Exists(appExe)) return null;
+    Process.Start(new ProcessStartInfo(appExe, "--background") { UseShellExecute = false })?.Dispose();
 
     var deadline = Stopwatch.StartNew();
     while (deadline.Elapsed < TimeSpan.FromSeconds(10))
     {
-        try { return await PipeClient.SendAsync(body, TimeSpan.FromMilliseconds(500), CancellationToken.None); }
+        try { return await PipeClient.SendAsync(body, TimeSpan.FromMilliseconds(500), CancellationToken.None, appExe); }
         catch (TimeoutException) { }
+        catch (UnauthorizedAccessException) { return null; }
     }
     return null;
 }

@@ -46,6 +46,7 @@ public sealed class HttpDownload : IDownload
     private List<Source> _sources;  // [0] = primary (Http.Url); replaced, never mutated, per run
     private Task _mirrorProbes = Task.CompletedTask;
     private int _nextSource;
+    private string? _redirectCookies;  // Set-Cookie values acquired while following redirects to FinalUrl
 
     public HttpDownload(DownloadRecord record, HttpEngine engine, Database db, Func<AppSettings> settings)
     {
@@ -116,6 +117,7 @@ public sealed class HttpDownload : IDownload
         _stopState = null;
         _stopError = _lastError = null;
         _rangeIgnored = 0;
+        _redirectCookies = null;
         _speed.Reset();
         lock (_lock) { _sources = BuildSources(); _nextSource = 0; }
         _mirrorProbes = Task.CompletedTask;
@@ -193,6 +195,7 @@ public sealed class HttpDownload : IDownload
         try
         {
             Http.FinalUrl = resp.RequestMessage?.RequestUri?.ToString() ?? Http.Url;
+            _redirectCookies = resp.RequestMessage is { } rm && rm.Options.TryGetValue(HttpEngine.RedirectCookiesKey, out var rc) ? rc : null;
             var empty = IsEmptyRangeResponse(resp);
             // A login/captcha/Cloudflare page instead of the file: fail clearly rather than save it as "x.html".
             if (!empty && FileNameResolver.IsHtml(resp.Content.Headers.ContentType?.MediaType)
@@ -277,6 +280,13 @@ public sealed class HttpDownload : IDownload
                 var resp = await SendWithTimeoutAsync(req, ct);
                 var code = (int)resp.StatusCode;
                 if (code is 200 or 206 || IsEmptyRangeResponse(resp)) return resp;
+                if (code is 400 or 405 or 416 or 501)
+                {
+                    resp.Dispose();
+                    resp = await SendWithTimeoutAsync(HttpEngine.NewRequest(HttpMethod.Get, Http.Url, Http.Context), ct);
+                    code = (int)resp.StatusCode;
+                    if (code is 200 or 206) return resp;
+                }
                 resp.Dispose();
                 if (code is 401 or 403 or 410) throw new StopException(DownloadState.NeedsLinkRefresh, "link-expired");
                 if (code is not (429 or 503) && code < 500) throw new StopException(DownloadState.Failed, $"http-{code}");
@@ -460,10 +470,23 @@ public sealed class HttpDownload : IDownload
         }
     }
 
+    /// Cookies for requests to FinalUrl: keep cookies acquired from Set-Cookie during redirects,
+    /// and never leak the origin site's cookies when FinalUrl landed on an unrelated host.
+    private RequestContext PrimaryContext()
+    {
+        var baseCtx = Http.Context;
+        if (_redirectCookies is { } rc) return baseCtx with { Cookies = rc };
+        if (Http.FinalUrl is { } finalUrl && Uri.TryCreate(Http.Url, UriKind.Absolute, out var orig)
+            && Uri.TryCreate(finalUrl, UriKind.Absolute, out var fin)
+            && !HttpEngine.SameSite(orig, fin))
+            return baseCtx with { Cookies = null };
+        return baseCtx;
+    }
+
     private async Task<HttpResponseMessage> RequestAsync(Segment seg, Source src, CancellationToken ct)
     {
         var req = src.Primary
-            ? HttpEngine.NewRequest(HttpMethod.Get, Http.FinalUrl ?? Http.Url, Http.Context)
+            ? HttpEngine.NewRequest(HttpMethod.Get, Http.FinalUrl ?? Http.Url, PrimaryContext())
             : HttpEngine.NewRequest(HttpMethod.Get, src.FinalUrl ?? src.Url, MirrorContext(src));
         if (Http.Resumable)
         {
@@ -641,6 +664,7 @@ public sealed class HttpDownload : IDownload
             var check = await CheckNewLinkAsync(Http.Url, null, ct);
             if (!check.Reachable || !check.SizeMatches || (Http.Resumable && !check.SupportsRanges)) return false;
             Http.FinalUrl = check.FinalUrl;
+            _redirectCookies = check.RedirectCookies;
             _lastReresolve = Stopwatch.GetTimestamp();
             Log.Information("Download {Id}: re-resolved redirect", Record.Id);
             return true;
@@ -957,24 +981,55 @@ public sealed class HttpDownload : IDownload
     /// Probes a replacement URL (manual paste or matched browser download).
     public async Task<LinkCheck> CheckNewLinkAsync(string url, RequestContext? ctx, CancellationToken ct)
     {
-        var req = HttpEngine.NewRequest(HttpMethod.Get, url, ctx ?? Http.Context);
+        var usedCtx = ctx ?? Http.Context;
+        var req = HttpEngine.NewRequest(HttpMethod.Get, url, usedCtx);
         req.Headers.Range = new RangeHeaderValue(0, 0);
-        using var resp = await SendWithTimeoutAsync(req, ct);
-        // A login or captcha page is not the file, unless the file itself is a web page.
-        if (resp.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent)
-            || (FileNameResolver.IsHtml(resp.Content.Headers.ContentType?.MediaType) && !IsHtmlName(Record.FileName)))
-            return new LinkCheck(false, false, false, url, null, null);
+        var resp = await SendWithTimeoutAsync(req, ct);
+        try
+        {
+            var code = (int)resp.StatusCode;
+            if (!IsEmptyRangeResponse(resp) && code is 400 or 405 or 416 or 501)
+            {
+                resp.Dispose();
+                resp = await SendWithTimeoutAsync(HttpEngine.NewRequest(HttpMethod.Get, url, usedCtx), ct);
+            }
+            var empty = IsEmptyRangeResponse(resp);
+            // A login or captcha page is not the file, unless the file itself is a web page.
+            if (!empty && (resp.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent)
+                || (FileNameResolver.IsHtml(resp.Content.Headers.ContentType?.MediaType) && !IsHtmlName(Record.FileName))))
+                return new LinkCheck(false, false, false, url, null, null);
 
-        var partial = resp.StatusCode == HttpStatusCode.PartialContent;
-        var size = partial ? resp.Content.Headers.ContentRange?.Length : resp.Content.Headers.ContentLength;
-        var ranges = partial && resp.Content.Headers.ContentRange?.From == 0;
-        var etag = resp.Headers.ETag is { IsWeak: false } e ? e.Tag : null;
-        var lm = resp.Content.Headers.LastModified;
-        var sizeMatches = Record.TotalBytes is null || size == Record.TotalBytes;
-        // A validator that disappeared counts as changed: we can no longer prove it is the same file.
-        var changed = (Http.ETag is not null && etag != Http.ETag)
-                      || (Http.LastModified is not null && lm != Http.LastModified);
-        return new LinkCheck(true, sizeMatches, changed, resp.RequestMessage?.RequestUri?.ToString() ?? url, etag, lm) { SupportsRanges = ranges };
+            var partial = resp.StatusCode == HttpStatusCode.PartialContent;
+            var size = empty ? 0 : partial ? resp.Content.Headers.ContentRange?.Length : resp.Content.Headers.ContentLength;
+            var ranges = partial && resp.Content.Headers.ContentRange?.From == 0;
+            var etag = resp.Headers.ETag is { IsWeak: false } e ? e.Tag : null;
+            var lm = resp.Content.Headers.LastModified;
+            var sizeMatches = Record.TotalBytes is null || size == Record.TotalBytes;
+            // A validator that disappeared counts as changed: we can no longer prove it is the same file.
+            var changed = (Http.ETag is not null && etag != Http.ETag)
+                          || (Http.LastModified is not null && lm != Http.LastModified);
+            var redirectCookies = resp.RequestMessage is { } rm && rm.Options.TryGetValue(HttpEngine.RedirectCookiesKey, out var rc) ? rc : null;
+            return new LinkCheck(true, sizeMatches, changed, resp.RequestMessage?.RequestUri?.ToString() ?? url, etag, lm)
+            {
+                SupportsRanges = ranges,
+                RedirectCookies = redirectCookies,
+            };
+        }
+        finally { resp.Dispose(); }
+    }
+
+    /// Probes a replacement URL; when a manually pasted link (ctx == null) fails with the old session,
+    /// rescues it with the site's Referer and connected browsers' fresh cookies before giving up.
+    public async Task<(LinkCheck Check, RequestContext? Context)> CheckNewLinkWithRescueAsync(
+        string url, RequestContext? ctx, HttpProbe.BrowserContexts? browsers, CancellationToken ct)
+    {
+        var first = await CheckNewLinkAsync(url, ctx, ct);
+        if (first.Reachable || ctx is not null) return (first, ctx);
+
+        var (probe, rescued) = await HttpProbe.RunWithRescueAsync(_engine, url, null, browsers, ct);
+        if (probe.Kind != ProbeKind.File || rescued is null) return (first, null);
+        var retry = await CheckNewLinkAsync(url, rescued, ct);
+        return retry.Reachable ? (retry, rescued) : (first, null);
     }
 
     /// Caller must have checked SizeMatches. The download must not be running.
@@ -990,6 +1045,7 @@ public sealed class HttpDownload : IDownload
             Http.UserAgent = ctx.UserAgent ?? Http.UserAgent;
             Http.Cookies = ctx.Cookies ?? Http.Cookies;
         }
+        _redirectCookies = check.RedirectCookies;
         _lastReresolve = 0;
         _db.Update(Record);
     }
@@ -1043,4 +1099,6 @@ public sealed record LinkCheck(bool Reachable, bool SizeMatches, bool ValidatorC
 {
     /// The new link answered the probe range with 206, so a partial download can continue from it.
     public bool SupportsRanges { get; init; }
+    /// Set-Cookie values acquired while following redirects to FinalUrl.
+    public string? RedirectCookies { get; init; }
 }

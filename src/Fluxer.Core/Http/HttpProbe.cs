@@ -6,7 +6,7 @@ namespace Fluxer.Core.Http;
 
 public enum ProbeKind { File, Html, Torrent, Error }
 
-public sealed record ProbeResult(ProbeKind Kind, int Status, long? Size, string? FileName, string? MediaType, bool Resumable);
+public sealed record ProbeResult(ProbeKind Kind, int Status, long? Size, string? FileName, string? MediaType, bool Resumable, string? FinalUrl = null);
 
 /// Asks for the first 64 bytes to learn what a URL really serves before committing to it.
 /// Sites behind Cloudflare, one-time links or session checks answer non-browser clients with an
@@ -24,24 +24,39 @@ public static class HttpProbe
         {
             var req = HttpEngine.NewRequest(HttpMethod.Get, url, ctx);
             req.Headers.Range = new RangeHeaderValue(0, Sniff - 1);
-            using var resp = await engine.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            var status = (int)resp.StatusCode;
-            if (status is not (200 or 206)) return new(ProbeKind.Error, status, null, null, null, false);
-
-            var head = new byte[Sniff];
-            var read = 0;
-            await using (var s = await resp.Content.ReadAsStreamAsync(timeout.Token))
+            var resp = await engine.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            try
             {
-                int n;
-                while (read < Sniff && (n = await s.ReadAsync(head.AsMemory(read), timeout.Token)) > 0) read += n;
-            }
+                var status = (int)resp.StatusCode;
+                var emptyRange = status == 416 && resp.Content.Headers.ContentRange is { HasLength: true, Length: 0 };
+                // Some dynamic endpoints reject Range requests (400/405/416/501) even though a plain GET serves the file.
+                if (!emptyRange && status is 400 or 405 or 416 or 501)
+                {
+                    resp.Dispose();
+                    resp = await engine.Client.SendAsync(HttpEngine.NewRequest(HttpMethod.Get, url, ctx), HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                    status = (int)resp.StatusCode;
+                }
 
-            var partial = status == 206;
-            var size = partial ? resp.Content.Headers.ContentRange?.Length : resp.Content.Headers.ContentLength;
-            var media = resp.Content.Headers.ContentType?.MediaType;
-            var finalUri = resp.RequestMessage?.RequestUri ?? new Uri(url);
-            var name = FileNameResolver.Resolve(resp.Content.Headers.ContentDisposition, finalUri, media);
-            return new(Classify(media, head.AsSpan(0, read)), status, size, name, media, partial && size is not null);
+                var finalUri = resp.RequestMessage?.RequestUri ?? new Uri(url);
+                if (!emptyRange && status is not (200 or 206))
+                    return new(ProbeKind.Error, status, null, null, null, false, finalUri.AbsoluteUri);
+
+                var head = new byte[Sniff];
+                var read = 0;
+                if (!emptyRange)
+                {
+                    await using var s = await resp.Content.ReadAsStreamAsync(timeout.Token);
+                    int n;
+                    while (read < Sniff && (n = await s.ReadAsync(head.AsMemory(read), timeout.Token)) > 0) read += n;
+                }
+
+                var partial = status == 206;
+                var size = emptyRange ? 0 : partial ? resp.Content.Headers.ContentRange?.Length : resp.Content.Headers.ContentLength;
+                var media = resp.Content.Headers.ContentType?.MediaType;
+                var name = FileNameResolver.Resolve(resp.Content.Headers.ContentDisposition, finalUri, media);
+                return new(Classify(media, head.AsSpan(0, read)), status, size, name, media, partial && size is not null, finalUri.AbsoluteUri);
+            }
+            finally { resp.Dispose(); }
         }
         catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException && !ct.IsCancellationRequested)
         {
@@ -76,7 +91,7 @@ public static class HttpProbe
         HttpEngine engine, string url, RequestContext? ctx, BrowserContexts? browsers, CancellationToken ct)
     {
         var first = await RunWithFallbackAsync(engine, url, ctx, ct);
-        if (!NeedsSession(first.Result) || !string.IsNullOrEmpty(ctx?.Cookies)) return first;
+        if (!NeedsSession(first.Result)) return first;
 
         var origin = SiteOrigin(url);
         var withOrigin = string.IsNullOrEmpty(ctx?.Referrer) && origin is not null;
@@ -86,22 +101,35 @@ public static class HttpProbe
             if (Found(r.Result)) return Rescued(r, "site Referer");
         }
 
-        if (browsers is null) return first;
-        IReadOnlyList<RequestContext> contexts;
-        try { contexts = await browsers(url, ct); }
-        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        if (!string.IsNullOrEmpty(ctx?.Cookies) || browsers is null) return first;
+
+        // Ask for the link's cookies; if the first probe redirected to another host on the same site
+        // (e.g. site.com/dl -> files.site.com/get), host-only cookies may live on that target host too.
+        var urlsToAsk = new List<string> { url };
+        if (first.Result.FinalUrl is { } finalUrl && Uri.TryCreate(url, UriKind.Absolute, out var origUri)
+            && Uri.TryCreate(finalUrl, UriKind.Absolute, out var finalUri)
+            && !string.Equals(origUri.Host, finalUri.Host, StringComparison.OrdinalIgnoreCase)
+            && HttpEngine.SameSite(origUri, finalUri))
+            urlsToAsk.Add(finalUrl);
+
+        foreach (var askUrl in urlsToAsk)
         {
-            Serilog.Log.Information("Browser cookies for {Host}: {Error}", new Uri(url).Host, e.Message);
-            return first;
-        }
-        foreach (var b in contexts.Where(b => !string.IsNullOrEmpty(b.Cookies)))
-        {
-            var session = new RequestContext(ctx?.Referrer, b.UserAgent ?? ctx?.UserAgent, b.Cookies);
-            var r = await RunWithFallbackAsync(engine, url, session, ct);
-            if (Found(r.Result)) return Rescued(r, "browser cookies");
-            if (!withOrigin) continue;
-            r = await RunWithFallbackAsync(engine, url, session with { Referrer = origin }, ct);
-            if (Found(r.Result)) return Rescued(r, "browser cookies and site Referer");
+            IReadOnlyList<RequestContext> contexts;
+            try { contexts = await browsers(askUrl, ct); }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                Serilog.Log.Information("Browser cookies for {Host}: {Error}", new Uri(askUrl).Host, e.Message);
+                continue;
+            }
+            foreach (var b in contexts.Where(b => !string.IsNullOrEmpty(b.Cookies)))
+            {
+                var session = new RequestContext(ctx?.Referrer, b.UserAgent ?? ctx?.UserAgent, b.Cookies);
+                var r = await RunWithFallbackAsync(engine, url, session, ct);
+                if (Found(r.Result)) return Rescued(r, "browser cookies");
+                if (!withOrigin) continue;
+                r = await RunWithFallbackAsync(engine, url, session with { Referrer = origin }, ct);
+                if (Found(r.Result)) return Rescued(r, "browser cookies and site Referer");
+            }
         }
         return first;
 
@@ -111,6 +139,62 @@ public static class HttpProbe
             Serilog.Log.Information("Probe of {Host}: got the file with {How}", new Uri(url).Host, how);
             return r;
         }
+    }
+
+    /// Probes a download sent by the browser extension (intercept, context menu, or popup quick-add).
+    /// Scopes multi-host browser cookies to the URL being probed, falls back to tabUrl / site origin
+    /// when Referer was stripped, and falls back to `finalUrl` when `url` is a one-time or cross-domain
+    /// redirect whose first hop no longer serves the file.
+    public static async Task<(string Url, ProbeResult Result, RequestContext Context)> RunCapturedAsync(
+        HttpEngine engine, string url, string? finalUrl, string? referrer, string? tabUrl, string? userAgent,
+        IReadOnlyList<Media.CookieEntry>? cookies, BrowserContexts? browsers, CancellationToken ct)
+    {
+        var initialRef = ValidHttp(referrer) ?? ValidHttp(tabUrl);
+        var (probe, ctx) = await ProbeOneAsync(url, initialRef);
+        if (Found(probe)) return (url, probe, ctx);
+
+        if (ValidHttp(finalUrl) is { } resolved && !string.Equals(resolved, url, StringComparison.Ordinal))
+        {
+            var finalRef = ValidHttp(referrer) ?? ValidHttp(tabUrl) ?? SiteOrigin(url);
+            var (finalProbe, finalCtx) = await ProbeOneAsync(resolved, finalRef);
+            if (Found(finalProbe))
+            {
+                Serilog.Log.Information("Probe of {Host}: fell back to browser finalUrl on {FinalHost}", new Uri(url).Host, new Uri(resolved).Host);
+                return (resolved, finalProbe, finalCtx);
+            }
+        }
+        return (url, probe, ctx);
+
+        async Task<(ProbeResult Result, RequestContext Context)> ProbeOneAsync(string targetUrl, string? targetRef)
+        {
+            var initial = new RequestContext(targetRef, userAgent, CookiesFor(targetUrl));
+            var (r, used) = await RunWithRescueAsync(engine, targetUrl, initial, browsers, ct);
+            var working = used ?? initial;
+            // Cross-site referrer (or missing referrer after rescue): try the target site's own origin once.
+            if (!Found(r) && NeedsSession(r) && SiteOrigin(targetUrl) is { } origin
+                && (working.Referrer is null || !working.Referrer.StartsWith(origin, StringComparison.OrdinalIgnoreCase)))
+            {
+                var retry = await RunWithFallbackAsync(engine, targetUrl, working with { Referrer = origin }, ct);
+                if (Found(retry.Result))
+                {
+                    Serilog.Log.Information("Probe of {Host}: got the file with site Referer", new Uri(targetUrl).Host);
+                    return (retry.Result, retry.Context ?? working with { Referrer = origin });
+                }
+            }
+            return (r, working);
+        }
+
+        string? CookiesFor(string targetUrl)
+        {
+            if (cookies is not { Count: > 0 }) return null;
+            if (!Uri.TryCreate(targetUrl, UriKind.Absolute, out var u)) return Media.Cookies.ToHeader(cookies);
+            var matched = Media.Cookies.ForUrl(cookies, u);
+            return matched.Count > 0 ? Media.Cookies.ToHeader(matched) : null;
+        }
+
+        static string? ValidHttp(string? s) =>
+            Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? s : null;
+        static bool Found(ProbeResult p) => p.Kind is ProbeKind.File or ProbeKind.Torrent;
     }
 
     /// A page instead of the file, or a refusal that a session or a Referer can turn around.

@@ -1,8 +1,10 @@
 using System.Buffers.Binary;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Win32.SafeHandles;
 
 namespace Fluxer.Ipc;
 
@@ -188,14 +190,16 @@ public static class Framing
 
 public static class PipeClient
 {
-    /// A connection that stays open (the cookie bridge). Throws TimeoutException if no app is listening.
-    public static async Task<Stream> ConnectAsync(TimeSpan connectTimeout, CancellationToken ct)
+    /// A connection that stays open (the cookie bridge). Throws TimeoutException if no app is listening,
+    /// or UnauthorizedAccessException if another process owns the pipe.
+    public static async Task<Stream> ConnectAsync(TimeSpan connectTimeout, CancellationToken ct, string? expectedServerExe = null)
     {
         var pipe = new NamedPipeClientStream(".", Protocol.PipeName, PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         try
         {
             await pipe.ConnectAsync(connectTimeout, ct);
+            PipePeer.Verify(pipe, expectedServerExe);
             return pipe;
         }
         catch
@@ -205,13 +209,77 @@ public static class PipeClient
         }
     }
 
-    /// One request/response round trip. Throws TimeoutException if no app is listening.
-    public static async Task<byte[]?> SendAsync(byte[] request, TimeSpan connectTimeout, CancellationToken ct)
+    /// One request/response round trip. Throws TimeoutException if no app is listening,
+    /// or UnauthorizedAccessException if another process owns the pipe.
+    public static async Task<byte[]?> SendAsync(byte[] request, TimeSpan connectTimeout, CancellationToken ct, string? expectedServerExe = null)
     {
         await using var pipe = new NamedPipeClientStream(".", Protocol.PipeName, PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await pipe.ConnectAsync(connectTimeout, ct);
+        PipePeer.Verify(pipe, expectedServerExe);
         await Framing.WriteAsync(pipe, request, ct);
         return await Framing.ReadAsync(pipe, Protocol.MaxRequestBytes, ct);
     }
+}
+
+/// Verifies the executable image of the process hosting the named pipe, so another process running
+/// under the same user account cannot squat on the pipe name and intercept messages or cookies.
+public static partial class PipePeer
+{
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+
+    public static void Verify(NamedPipeClientStream pipe, string? expectedExePath)
+    {
+        if (string.IsNullOrWhiteSpace(expectedExePath) || !OperatingSystem.IsWindows()) return;
+        if (!Matches(ServerExePath(pipe), expectedExePath))
+            throw new UnauthorizedAccessException("pipe server does not match expected executable");
+    }
+
+    public static bool Matches(string? actualPath, string? expectedPath)
+    {
+        if (string.IsNullOrWhiteSpace(actualPath) || string.IsNullOrWhiteSpace(expectedPath)) return false;
+        return string.Equals(Normalize(actualPath), Normalize(expectedPath), StringComparison.OrdinalIgnoreCase);
+
+        static string Normalize(string p)
+        {
+            p = p.Trim();
+            if (p.StartsWith(@"\\?\", StringComparison.Ordinal)) p = p[4..];
+            p = p.Replace('/', '\\').TrimEnd('\\');
+            try { return OperatingSystem.IsWindows() ? Path.GetFullPath(p) : p; }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return p; }
+        }
+    }
+
+    private static string? ServerExePath(NamedPipeClientStream pipe)
+    {
+        if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var pid) || pid == 0) return null;
+        var proc = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+        if (proc == 0) return null;
+        try
+        {
+            var buf = new char[1024];
+            var len = (uint)buf.Length;
+            if (!QueryFullProcessImageNameW(proc, 0, buf, ref len)) return null;
+            return new string(buf, 0, (int)len);
+        }
+        finally
+        {
+            CloseHandle(proc);
+        }
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint serverProcessId);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial nint OpenProcess(uint desiredAccess, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint processId);
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool QueryFullProcessImageNameW(nint process, uint flags, [Out] char[] exeName, ref uint size);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(nint handle);
 }

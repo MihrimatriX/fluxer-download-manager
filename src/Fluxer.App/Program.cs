@@ -73,7 +73,7 @@ internal static class Program
     private static void ForwardToRunningInstance(string[] args)
     {
         var msg = Envelope.Create(Guid.NewGuid().ToString(), MessageTypes.InstanceArgs, new InstanceArgs(args));
-        try { PipeClient.SendAsync(msg.ToBytes(), TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult(); }
+        try { PipeClient.SendAsync(msg.ToBytes(), TimeSpan.FromSeconds(5), CancellationToken.None, Environment.ProcessPath).GetAwaiter().GetResult(); }
         catch (Exception e) { Log.Warning(e, "Could not reach running instance"); }
     }
 
