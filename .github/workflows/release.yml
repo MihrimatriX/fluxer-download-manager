@@ -1,5 +1,8 @@
-# Every push: tests + installer as a build artifact.
-# Tag v* (e.g. v1.0.0): also publishes a GitHub release with the installer and the Velopack update feed.
+# Pull requests: tests + installer/extension build verification.
+# Every push/merge to master/main (except site-only changes) and every v* tag:
+# runs tests, builds the installer + extension packages, and publishes a GitHub release
+# with the Velopack update feed. Patch version auto-increments from the latest v* tag
+# unless Directory.Build.props was bumped higher or an explicit v* tag was pushed.
 name: build
 
 on:
@@ -12,6 +15,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: windows-latest
@@ -20,6 +27,8 @@ jobs:
       HAS_AMO: ${{ secrets.AMO_API_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -34,10 +43,71 @@ jobs:
       - name: Version
         id: ver
         shell: pwsh
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
         run: |
-          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') }
-               else { ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version }
+          $propsVersion = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version.Trim()
+          $shouldRelease = $false
+          $tag = ""
+
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $v = $env:GITHUB_REF_NAME.TrimStart('v')
+            $tag = $env:GITHUB_REF_NAME
+            $shouldRelease = $true
+          } elseif ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            $v = $propsVersion
+          } else {
+            git fetch --tags --force
+            $headTags = @(git tag --points-at HEAD --list 'v*')
+
+            $siteOnly = $false
+            if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:EVENT_BEFORE -and $env:EVENT_BEFORE -ne '0000000000000000000000000000000000000000') {
+              git cat-file -e "$($env:EVENT_BEFORE)^{commit}" 2>$null
+              if ($LASTEXITCODE -eq 0) {
+                $changed = @(git diff --name-only $env:EVENT_BEFORE $env:GITHUB_SHA)
+                if ($changed.Count -gt 0 -and ($changed | Where-Object { $_ -notlike 'site/*' -and $_ -ne '.github/workflows/pages.yml' }).Count -eq 0) {
+                  $siteOnly = $true
+                }
+              }
+            }
+
+            $stableTags = @(git tag --list 'v*' | Where-Object { $_ -match '^v(\d+)\.(\d+)\.(\d+)$' } |
+              ForEach-Object { [version]$_.TrimStart('v') } | Sort-Object)
+            $latestTag = if ($stableTags.Count -gt 0) { $stableTags[-1] } else { [version]'0.0.0' }
+            $propsBase = [version]($propsVersion -replace '-.*$', '')
+
+            if ($headTags.Count -gt 0) {
+              $v = $headTags[0].TrimStart('v')
+            } elseif ($siteOnly) {
+              $v = $propsVersion
+            } else {
+              if ($propsBase -gt $latestTag) {
+                $v = $propsVersion
+              } else {
+                $v = "$($latestTag.Major).$($latestTag.Minor).$($latestTag.Build + 1)"
+              }
+              $tag = "v$v"
+              $shouldRelease = $true
+            }
+          }
+
+          $extVersion = $v -replace '-.*$', ''
           "version=$v" >> $env:GITHUB_OUTPUT
+          "ext_version=$extVersion" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "should_release=$($shouldRelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          Write-Host "version=$v ext_version=$extVersion tag=$tag should_release=$shouldRelease"
+
+      - name: Sync extension version
+        if: steps.ver.outputs.should_release == 'true'
+        shell: pwsh
+        env:
+          EXT_VERSION: ${{ steps.ver.outputs.ext_version }}
+        run: |
+          $path = (Resolve-Path "extension/public/manifest.json").Path
+          $text = [System.IO.File]::ReadAllText($path)
+          $updated = [regex]::Replace($text, '"version"\s*:\s*"[^"]+"', ('"version": "' + $env:EXT_VERSION + '"'), 1)
+          [System.IO.File]::WriteAllText($path, $updated, (New-Object System.Text.UTF8Encoding($false)))
 
       - name: Test
         shell: pwsh
@@ -76,9 +146,9 @@ jobs:
         run: cd extension; npm run store
 
       # Firefox only installs signed add-ons for good. With AMO_API_KEY / AMO_API_SECRET (addons.mozilla.org →
-      # Manage API Keys) a tag also gets a Mozilla-signed, unlisted .xpi. AMO takes each version once, so tags only.
+      # Manage API Keys) each release also gets a Mozilla-signed, unlisted .xpi. AMO takes each version once.
       - name: Sign Firefox add-on
-        if: github.ref_type == 'tag' && env.HAS_AMO == 'true'
+        if: steps.ver.outputs.should_release == 'true' && env.HAS_AMO == 'true'
         shell: pwsh
         env:
           AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
@@ -103,16 +173,19 @@ jobs:
           name: Fluxer-${{ steps.ver.outputs.version }}
           path: artifacts/releases/*
 
-      # The tag's "## <version> — <date>" section of CHANGELOG.md; empty if there is none.
+      # The release's "## <version> — <date>" section of CHANGELOG.md; empty if there is none (GitHub generates notes).
       - name: Release notes
-        if: github.ref_type == 'tag'
+        if: steps.ver.outputs.should_release == 'true'
         shell: bash
         run: awk -v v="${{ steps.ver.outputs.version }}" '/^## /{ if (on) exit; on = ($2 == v); next } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
 
       - name: Release
-        if: github.ref_type == 'tag'
+        if: steps.ver.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: |
             artifacts/releases/*
             extension/store/*.zip
@@ -120,4 +193,4 @@ jobs:
           body_path: ${{ runner.temp }}/notes.md
           generate_release_notes: true
           # v1.1.0-beta.1 → pre-release: only installs that turned on "Beta versions" pick it up.
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(steps.ver.outputs.tag, '-') }}

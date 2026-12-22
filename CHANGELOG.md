@@ -1,11 +1,15 @@
 # Changelog
 
-## Yayınlanmamış
+## 1.0.1 — 2026-12-22
 
 ### Düzeltmeler
-- **Kopyalanan linkler artık dosya yerine HTML indirmiyor:** tarayıcıdan kopyalanıp yapıştırılan (ya da pano izlemeyle gelen) linkler tarayıcının oturumu olmadan geldiği için oturum isteyen siteler giriş ya da "çerezler bulunamadı" sayfası dönüyordu. Yeni indirme penceresi böyle bir link için önce sitenin kendi adresini Referer olarak dener, olmazsa eklenti üzerinden tarayıcıya yalnızca o linkin çerezlerini sorar ve dosya gelirse indirmeyi o çerezlerle başlatır (çerez köprüsü, ARCHITECTURE.md §5.5).
-- **Eklenti:** native host'a kalıcı bir port açıyor (`alarms` izni eklendi, uyarı göstermez); popup ayarlarında "Yapıştırılan linkler için çerezler" anahtarı (varsayılan açık).
+- **Kopyalanan linkler artık dosya yerine HTML indirmiyor:** tarayıcıdan kopyalanıp yapıştırılan (ya da pano izlemeyle gelen) linkler tarayıcının oturumu olmadan geldiği için oturum isteyen siteler giriş ya da "çerezler bulunamadı" sayfası dönüyordu. Yeni indirme penceresi böyle bir link için önce sitenin kendi adresini Referer olarak dener, olmazsa eklenti üzerinden tarayıcıya yalnızca o linkin çerezlerini sorar ve dosya gelirse indirmeyi o çerezlerle başlatır (çerez köprüsü, ARCHITECTURE.md §5.5). Aynı kurtarma artık süresi dolan bir indirmeye elle yeni link yapıştırıldığında da çalışıyor.
+- **Yönlendirmelerde `Set-Cookie` ve alan adı bazlı çerez ayrımı:** 301/302 yönlendirmesi sırasında sunucunun atadığı oturum/token çerezleri artık sonraki adıma ve çoklu bağlantılı indirme işçilerine taşınıyor; başka alan adlarına yönlendirilen isteklerde kaynak sitenin çerezleri sızdırılmıyor. Çoklu host içeren tarayıcı çerezleri her URL'ye RFC 6265 alan adı/yol eşleşmesiyle gönderiliyor.
+- **Tarayıcı yakalamada `FinalUrl` / `TabUrl` ve Range yedeği:** tarayıcıdan yakalanan indirmelerde `Referer` boşsa (`no-referrer`) sekme adresi ve site kökü yedek `Referer` olarak deneniyor; tek kullanımlık veya farklı alan adına yönlenen linklerde ilk adres başarısız olursa tarayıcının ulaştığı `finalUrl` deneniyor. `Range` başlığını reddeden (`400`/`405`/`416`/`501`) dinamik uç noktalar ve 0 baytlık dosyalar Range'siz düz `GET` ile sorunsuz yoklanıp indiriliyor.
+- **Eklenti:** native host'a kalıcı bir port açıyor (`alarms` izni eklendi, uyarı göstermez); popup ayarlarında "Yapıştırılan linkler için çerezler" anahtarı (varsayılan açık) ve üçüncü taraf/iframe kaynaklı bölümlenmiş (CHIPS `partitionKey`) çerez desteği.
+- **Native host güvenliği:** named pipe bağlantısında karşı ucun gerçekten aynı klasördeki `Fluxer.exe` olduğu doğrulanıyor (`GetNamedPipeServerProcessId` + `QueryFullProcessImageNameW`).
 - **Ayarlar → Siteler:** her siteye şifreli (DPAPI) Çerezler alanı. Tarayıcının geliştirici araçlarından kopyalanan `Cookie:` satırı olduğu gibi yapıştırılabilir; yalnızca indirmenin tarayıcıdan gelen çerezi yoksa gönderilir.
+- **Otomatik sürüm yayını (CI):** `master` dalına yapılan her merge (yalnızca `site/` değişiklikleri hariç) otomatik olarak bir sonraki yama sürümünü artırıp testleri geçirir, uygulama + eklenti paketlerini derler ve GitHub Release yayınlar.
 
 ## 1.0.0 — 2026-10-30
 

@@ -59,8 +59,7 @@ uygulama tarafında değişiklik gerekmez.
 
 ## 3. Sürüm ve kanallar
 
-- `git tag v1.1.0 && git push origin v1.1.0` → kararlı sürüm; kurulu kopyalar birkaç saat içinde indirir, çıkışta kurar.
-- `v1.1.0-beta.1` gibi tire içeren etiketler GitHub'da **pre-release** olur; yalnızca Ayarlar → Gelişmiş →
-  "Beta sürümler" açık olan kopyalar alır.
-- Eklenti sürümünü (`extension/public/manifest.json` → `version`) uygulamayla aynı major.minor'da tut;
-  açılır pencere fark olunca hangi tarafın güncellenmesi gerektiğini söyler.
+- **Otomatik sürüm (varsayılan):** `master` dalına yapılan her merge (yalnızca `site/` değişiklikleri hariç) CI tarafından otomatik olarak yeni bir GitHub Release oluşturur. Son kararlı `vX.Y.Z` etiketinden yama sürümü otomatik artırılır (`v1.0.1` → `v1.0.2` …), eklenti manifest sürümü eşlenir ve kurulu kopyalar Velopack akışından güncellenir.
+- **Minor / Major sürüm artırma:** PR içinde `Directory.Build.props` → `<Version>` değerini son etiketten büyük yaparsan (ör. `1.1.0`), merge edildiğinde CI otomatik o sürümle (`v1.1.0`) yayınlar.
+- **Elle etiket / beta:** `git tag v1.1.0-beta.1 && git push origin v1.1.0-beta.1` gibi tire içeren etiketler GitHub'da **pre-release** olur; yalnızca Ayarlar → Gelişmiş → "Beta sürümler" açık olan kopyalar alır.
+- Eklenti sürümü (`extension/public/manifest.json` → `version`) her sürümde CI tarafından uygulama sürümüyle eşlenir; açılır pencere major.minor farkı olursa hangi tarafın güncellenmesi gerektiğini söyler.

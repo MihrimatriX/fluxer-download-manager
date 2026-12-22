@@ -83,11 +83,11 @@ pwsh build/pack.ps1                                       # installer -> artifac
 
 ## Releases
 
-GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) runs the tests and builds the installer on every push, and attaches the result to the run as an artifact. Pushing a tag such as `v1.0.0` also publishes a GitHub release with the installer and the update feed files:
+GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) runs the tests and verifies the build on every pull request. Every merge/push to `master` (except website-only changes under `site/`) automatically increments the patch version from the latest `v*` tag (or uses `Directory.Build.props` if bumped higher), syncs the extension manifest version, builds the installer and extension packages, and publishes a new GitHub release with the Velopack update feed. Pushing a manual tag such as `v1.1.0-beta.1` also publishes a release (tags with `-` become pre-releases):
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0-beta.1
+git push origin v1.1.0-beta.1
 ```
 
 ## Project layout
