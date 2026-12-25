@@ -16,7 +16,8 @@ public static class YtDlp
     public static async Task<MediaProbe> ProbeAsync(ToolManager tools, string url, string? cookieFile, CancellationToken ct, string? referrer = null)
     {
         var psi = BaseStartInfo(tools, cookieFile, referrer);
-        foreach (var a in new[] { "-J", "--flat-playlist", "--no-warnings", url }) psi.ArgumentList.Add(a);
+        foreach (var a in new[] { "-J", "--flat-playlist", "--no-warnings" }) psi.ArgumentList.Add(a);
+        AddUrl(psi, url);
 
         using var p = Process.Start(psi)!;
         Platform.Windows.ChildProcessJob.Assign(p);
@@ -81,6 +82,18 @@ public static class YtDlp
         if (Proxy is { Length: > 0 } proxy) { psi.ArgumentList.Add("--proxy"); psi.ArgumentList.Add(proxy); }
         return psi;
     }
+
+    /// The address, last. Playlist entries carry whatever the remote page calls their address, so "--" ends the
+    /// options first: an entry named "--exec=…" is then a bad address, not a command yt-dlp runs.
+    internal static void AddUrl(ProcessStartInfo psi, string url)
+    {
+        psi.ArgumentList.Add("--");
+        psi.ArgumentList.Add(url);
+    }
+
+    /// yt-dlp's -o: the folder and name as they are (a "%" in them is no template field), then its own extension.
+    internal static string OutputTemplate(string directory, string stem) =>
+        Path.Combine(directory, stem).Replace("%", "%%", StringComparison.Ordinal) + ".%(ext)s";
 
     private static string? Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

@@ -69,14 +69,14 @@ public sealed class MediaDownload : IDownload
             {
                 "--newline", "--progress", "--no-playlist", "--windows-filenames", "--progress-template", ProgressTemplate,
                 "--concurrent-fragments", "4", "-f", Info.FormatSpec, "--merge-output-format", "mp4/mkv",
-                "-o", Path.Combine(Record.SaveDirectory, stem + ".%(ext)s"),
+                "-o", YtDlp.OutputTemplate(Record.SaveDirectory, stem),
                 "--print", "after_move:filepath",
             };
             if (Info.AudioOnly) args.Add("-x");
             var limit = RateLimit();
             if (limit > 0) { args.Add("--limit-rate"); args.Add(limit.ToString(CultureInfo.InvariantCulture)); }
-            args.Add(Info.PageUrl);
             foreach (var a in args) psi.ArgumentList.Add(a);
+            YtDlp.AddUrl(psi, Info.PageUrl);
 
             using var p = Process.Start(psi)!;
             Platform.Windows.ChildProcessJob.Assign(p);

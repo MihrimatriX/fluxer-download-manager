@@ -82,6 +82,19 @@ public sealed class ProtocolAndStorageTests : IDisposable
         Assert.DoesNotContain("--referer", YtDlp.BaseStartInfo(tools, null).ArgumentList);
     }
 
+    [Fact]
+    public void Ytdlp_reads_a_hostile_playlist_address_as_an_address()
+    {
+        using var http = new HttpEngine();
+        var psi = YtDlp.BaseStartInfo(new ToolManager(_dir, http), null);
+        YtDlp.AddUrl(psi, "--exec=calc.exe");
+        Assert.Equal(["--", "--exec=calc.exe"], psi.ArgumentList.TakeLast(2));
+    }
+
+    [Fact]
+    public void Ytdlp_output_keeps_percent_signs_of_the_title() =>
+        Assert.Equal(@"D:\Video\100%% %%(id)s.%(ext)s", YtDlp.OutputTemplate(@"D:\Video", "100% %(id)s"));
+
     private static Envelope Parse(string json) => Envelope.Parse(Encoding.UTF8.GetBytes(json))!;
 
     [Fact]

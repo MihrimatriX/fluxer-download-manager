@@ -7,9 +7,31 @@ Kod tarafı hazır; aşağıdakiler hesap açmayı ya da ödeme yapmayı gerekti
 `build/pack.ps1` iki yolu destekler, ikisi de yoksa uyarı verip imzasız paketler. vpk, uygulama
 exe/dll'lerini (Fluxer.exe, Fluxer.NativeHost.exe dahil) ve `Setup.exe`'yi imzalar ve zaman damgası basar.
 
-### Azure Artifact Signing (önerilen)
+### SignPath Foundation (önerilen)
+Açık kaynak projelere ücretsiz; ülke şartı belirtmiyor ve sertifika SignPath Foundation adına düzenleniyor. Koşullar
+[signpath.org/terms](https://signpath.org/terms) sayfasında. Fluxer'da MIT lisansı, gizlilik politikası, yayınlanmış
+sürüm ve otomatik derleme hazır. Kalanlar:
+
+1. GitHub hesabında iki adımlı doğrulamanın açık olduğunu kontrol et (SignPath hesabında da zorunlu).
+2. [signpath.org/apply](https://signpath.org/apply) üzerinden başvur. Kabul garantisi yok.
+3. Kabul edilince README'ye ve siteye şu bölümü ekle (başlık ve ilk cümle şart; kabulden önce yazma, doğru olmaz):
+
+   ```markdown
+   ## Code signing policy
+
+   Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+   Committers, reviewers and approvers: [MihrimatriX](https://github.com/MihrimatriX).
+   Privacy policy: https://mihrimatrix.github.io/fluxer-download-manager/privacy.html
+   ```
+4. `release.yml`'a SignPath adımını ekle. Fluxer.exe ve Fluxer.NativeHost.exe paketlemeden önce, `Setup.exe` sonra
+   imzalanmalı. Her sürüm SignPath'te **elle onay** ister; yani "merge et, kendiliğinden yayınlansın" akışı onayı bekler.
+
+### Azure Artifact Signing
+**Bireysel geliştiricilerde yalnızca ABD ve Kanada'ya açık.** Kuruluşlarda da ülke listesi var ve Türkiye listede yok
+([koşullar](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart), 25.12.2026'da bakıldı). Uygunsan:
+
 1. Azure aboneliğinde bir **Artifact Signing** hesabı ve bir **Public Trust** sertifika profili oluştur
-   (kimlik doğrulaması birkaç gün sürebilir; bireysel doğrulamanın ülkenizde açık olup olmadığını kontrol edin).
+   (kimlik doğrulaması birkaç gün sürebilir; ücretsiz ve deneme abonelikleri kabul edilmiyor).
 2. Bir uygulama kaydı (service principal) aç, ona hesap üzerinde *Artifact Signing Certificate Profile Signer* rolünü ver.
 3. GitHub → Settings → Secrets and variables → Actions'a ekle:
    `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`,
@@ -21,7 +43,6 @@ Yerelde: `metadata.json` yaz (`Endpoint`, `CodeSigningAccountName`, `Certificate
 
 ### Sertifika + signtool
 `$env:FLUXER_SIGN_PARAMS = '/fd sha256 /tr http://timestamp.digicert.com /td sha256 /f C:\cert.pfx /p <parola>'`.
-Açık kaynak proje için SignPath Foundation da ücretsiz bir seçenek (başvuru gerekir).
 
 ## 2. Eklenti mağazaları
 
@@ -31,13 +52,8 @@ sabit `dckkomckipcaglacbgfmbgmapfckpkja` kimliğini korur). CI her etikette bu z
 
 1. **Chrome Web Store**: geliştirici hesabı (tek seferlik kayıt ücreti) → yeni öğe → zip'i yükle.
    **Edge Add-ons**: Partner Center → Microsoft Edge → zip'i yükle (ücretsiz).
-2. İzin gerekçeleri (inceleme formuna):
-   - `downloads`: tarayıcı indirmesini duraklatıp Fluxer'a devretmek.
-   - `nativeMessaging`: yerel Fluxer uygulamasıyla konuşmak.
-   - `cookies` + `<all_urls>`: oturum gerektiren indirmelerin çerezlerini Fluxer'a iletmek.
-   - `webRequest`: sayfada oynayan video/ses akışlarını bulmak.
-   - content script (`all_frames`): videoların üzerindeki "Fluxer ile indir" düğmesi ve 3 sn'lik yakalama kartı.
-   - `clipboardRead` isteğe bağlıdır, yalnızca "Bağlantı yapıştır"a basınca istenir.
+2. Formu [STORE-LISTING.md](STORE-LISTING.md) ile doldur: açıklamalar (en/tr), izin gerekçeleri, veri kullanımı,
+   gizlilik politikası ve görseller hazır. Baştaki **"Göndermeden önce"** bölümünü atlama.
 3. Yayınlanınca mağazanın verdiği kimlikleri `src/Fluxer.Ipc/Protocol.cs` →
    `AllowedExtensionIds` listesine ekle. `ShellIntegration` native host manifestinin `allowed_origins`'ini
    her açılışta bu listeden yazar; uygulama güncellemesiyle kullanıcılara ulaşır.
@@ -45,14 +61,14 @@ sabit `dckkomckipcaglacbgfmbgmapfckpkja` kimliğini korur). CI her etikette bu z
 
 ### Firefox (addons.mozilla.org)
 
-`npm run store` Firefox için ayrıca `extension/store/fluxer-extension-firefox-<sürüm>.zip` üretir. Firefox'un
-kararlı sürümü imzasız eklentiyi kalıcı kurmaz; iki yol var:
+`npm run store` Firefox için ayrıca `extension/store/fluxer-extension-firefox-<sürüm>.zip` üretir. Firefox 140+ gerekir
+(yerleşik veri onayı). Firefox'un kararlı sürümü imzasız eklentiyi kalıcı kurmaz; iki yol var:
 
 - **Listelenmemiş (önerilen başlangıç):** AMO'da geliştirici hesabı (ücretsiz) → Tools → Manage API Keys →
   depoya `AMO_API_KEY` (JWT issuer) ve `AMO_API_SECRET` (JWT secret) sırlarını ekle. Bundan sonra her `v*`
   etiketinde CI `web-ext sign --channel unlisted` ile imzalı `.xpi` üretip release'e ekler. Aynı sürüm AMO'ya
   iki kez yüklenemez; etiketi yeniden basmadan önce `manifest.json` → `version`'ı artır.
-- **Listelenmiş:** zip'i AMO'ya elle yükle; inceleme sonrası mağazada görünür. İzin gerekçeleri yukarıdakiyle aynı.
+- **Listelenmiş:** zip'i AMO'ya elle yükle; inceleme sonrası mağazada görünür. Metinler: [STORE-LISTING.md](STORE-LISTING.md).
 
 Eklenti kimliği her iki yolda da `fluxer@fluxer-download-manager` kalır (`Protocol.AllowedFirefoxIds`), yani
 uygulama tarafında değişiklik gerekmez.

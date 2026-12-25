@@ -13,6 +13,9 @@ $env:PATH = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:PAT
 Remove-Item $publish -Recurse -Force -ErrorAction SilentlyContinue
 dotnet publish "$root/src/Fluxer.App" -c Release -r win-x64 --self-contained -p:Version=$Version -o $publish
 if ($LASTEXITCODE) { throw "app publish failed" }
+Copy-Item "$root/LICENSE" "$publish/LICENSE.txt"
+node "$root/tools/gen-notices.mjs" "$publish/Fluxer.deps.json" "$publish/THIRD-PARTY-NOTICES.txt"
+if ($LASTEXITCODE) { throw "third-party notices failed" }
 dotnet publish "$root/src/Fluxer.NativeHost" -c Release -r win-x64 -p:Version=$Version -o "$publish/hosttmp"
 if ($LASTEXITCODE) { throw "host publish failed" }
 Move-Item "$publish/hosttmp/Fluxer.NativeHost.exe" $publish -Force

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Fluxer.Core.Platform.Windows;
 using SharpCompress.Archives;
 using SharpCompress.Common;
 using SharpCompress.Readers;
@@ -116,6 +117,7 @@ public static partial class Extractor
                 var dirInfo = Directory.CreateDirectory(temp);
                 dirInfo.Attributes |= FileAttributes.Hidden;
                 var files = Unpack(set, password, temp, ct);
+                MarkOfTheWeb.CopyToTree(first, temp);      // before the files get their real place
                 return new Result(Outcome.Done, MoveIntoPlace(temp, dir, ArchiveName(set)), files);
             }
             catch (OperationCanceledException) { TryDelete(temp); throw; }

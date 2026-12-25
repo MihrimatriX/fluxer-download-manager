@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.2 — 2026-12-25
+
+### Güvenlik
+- **Eklenti (JavaScript) motoru:** Jint 4.18.2. Önceki sürümde bir betik, kendisine verilen bir .NET nesnesi üzerinden sandbox'tan çıkıp program başlatabiliyordu (GHSA-w2w8-h26g-7qx3, kritik; GHSA-7m9w-cr38-h9m8; GHSA-7rgm-vqmm-jh8x). Fluxer eklentilere .NET nesnesi vermediği için bilinen bir etkisi yok; önlem olarak güncellendi.
+- **Arşiv açma:** SharpCompress 0.50.12. Bozuk ya da kötü niyetli bir arşiv açmayı sonsuz döngüye sokabiliyor veya belleği tüketebiliyordu (GHSA-5wf8-cxh5-32fv, GHSA-w7qg-hp65-qh5g, GHSA-wq26-vw6v-x9hq ve diğerleri).
+- **Arşivden çıkan dosyalar "internetten indirildi" işaretini koruyor:** indirilen bir arşivin içindeki program artık SmartScreen denetiminden, belge de Office Korumalı Görünümden geçiyor. Önceden işaret yalnızca arşivin kendisindeydi. Engellemesi kaldırılmış arşivlerin dosyaları işaretlenmiyor.
+- **Torrentle inen dosyalar da "internetten indirildi" işareti alıyor:** Fluxer'ın indirdiği her dosya bitince bir kez işaretleniyor. Zaten diskte olan dosyalara (kendi dosyanı paylaşmak, yeniden denetleme) ve engellemesini kaldırdıklarına dokunulmuyor. Antivirüse gönderme torrentlerde hâlâ yok.
+- **yt-dlp:** oynatma listesindeki bir adres artık komut satırı seçeneği olarak yorumlanamıyor.
+- **Geliştirme ve yayın zinciri:** Vite, happy-dom ve ws'deki bilinen açıklar kapandı. GitHub Actions adımları commit'e sabitlendi, yazma yetkili belirteç derleme sırasında diske yazılmıyor, Dependabot yapılandırması eklendi.
+
+### Lisans ve gizlilik
+- Fluxer artık **MIT lisanslı**. Kurulum klasöründe `LICENSE.txt` ve kullanılan kütüphanelerin lisanslarını içeren `THIRD-PARTY-NOTICES.txt` var.
+- Sitede uygulamayı ve eklentiyi kapsayan bir gizlilik politikası var (Türkçe ve İngilizce).
+- **Firefox eklentisi artık Firefox 140 veya üstünü istiyor** ve kurulurken Fluxer'a hangi verileri verdiğini gösterip onay istiyor. Mozilla, yerel uygulamaya verilen çerez ve adreslerin bildirilmesini şart koşuyor; önceki "veri toplanmıyor" bildirimi bunu karşılamıyordu.
+
+### Düzeltmeler
+- Adında ya da klasöründe `%(…)` geçen videolar artık bu adla kaydediliyor; yt-dlp bunu şablon alanı sanıyordu.
+
+### Güncellemeler
+- Avalonia 12.2.2, BouncyCastle 2.7.0, Microsoft.Data.Sqlite ve ProtectedData 11.0.1, Serilog 4.4.2, Serilog.Sinks.File 8.0.0, xunit.v3 4.0.4; TypeScript 7.1.2, Vite 8.4.6, Vitest 5.1.2, happy-dom 21.0.4. CI, Node 24 kullanıyor.
+
 ## 1.0.1 — 2026-12-22
 
 ### Düzeltmeler
