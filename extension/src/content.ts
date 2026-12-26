@@ -3,6 +3,7 @@
 // "Download with Fluxer" button over videos and the capture toast (top frame only, on request).
 import { collectResources } from './collector';
 import { videoFromPoint, type PointRoot } from './videofind';
+import { offLimits } from './youtube';
 
 let alt = false;
 function setAlt(down: boolean): void {
@@ -54,11 +55,12 @@ function overlayParent(): Element {
   return fs && fs.tagName !== 'VIDEO' ? fs : document.documentElement;
 }
 
-let enabled = true;
-void chrome.storage.local.get({ showVideoButton: true }).then((s) => { enabled = s.showVideoButton !== false; });
+const allowed = !offLimits(location.href);   // this frame's own address, so embedded players count too
+let enabled = allowed;
+void chrome.storage.local.get({ showVideoButton: true }).then((s) => { enabled = allowed && s.showVideoButton !== false; });
 chrome.storage.onChanged.addListener((c, area) => {
   if (area !== 'local' || !c.showVideoButton) return;
-  enabled = c.showVideoButton.newValue !== false;
+  enabled = allowed && c.showVideoButton.newValue !== false;
   if (!enabled) hide();
 });
 

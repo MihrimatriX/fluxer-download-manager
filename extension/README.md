@@ -7,8 +7,8 @@ native messaging host. Message contracts: `src/protocol.ts` (mirrors `docs/ARCHI
 
 ```sh
 npm install
-npm run build   # icons + type-check + Vite → dist/ (loadable unpacked extension) and dist-firefox/
-npm run store   # store/ zips: Chrome Web Store / Edge Add-ons (no "key") and addons.mozilla.org
+npm run build   # icons + type-check + Vite → dist/ (loadable unpacked extension), dist-store/ and dist-firefox/
+npm run store   # store/ zips: Chrome Web Store / Edge Add-ons (dist-store/ without "key") and addons.mozilla.org
 npm test        # Vitest unit tests
 node ../tools/e2e-extension.mjs          # end-to-end in a throw-away Chrome profile (DevTools pipe)
 node ../tools/e2e-extension.mjs --send   # also sends to the app: dev instance + a dev host registration only
@@ -22,11 +22,20 @@ node ../tools/e2e-extension.mjs --chrome /path/to/chromium --headless   # Linux/
 
 Firefox (140+): `about:debugging` → **This Firefox** → **Load Temporary Add-on…** → `extension/dist-firefox/manifest.json`.
 
+## Store build (no YouTube)
+
+The Chrome Web Store rejects extensions that help download YouTube videos, so `dist-store/` is built with
+`__YOUTUBE__ = false` (`vite.config.ts`). `offLimits()` in `src/youtube.ts` then keeps YouTube pages, embedded players,
+links and streams from being sent: no video button there, no page card in the popup, and menu items answer with a notice.
+`scripts/store.mjs` swaps the text that names YouTube. `dist/` and `dist-firefox/` work on YouTube as usual.
+`dist-store/` keeps the `key`, so it can be loaded unpacked in place of `dist/`.
+
 ## Firefox
 
 The code is shared; only the manifest differs (`scripts/manifest.mjs`, unit-tested in `src/manifest.test.ts`):
 no `key`/`minimum_chrome_version`, the background script runs as an event page (`background.scripts`) instead of a
-service worker, and `browser_specific_settings.gecko` carries the add-on ID. The extension uses the `chrome.*`
+service worker, `incognito` is `not_allowed` (Mozilla forbids storing data from private windows, and Fluxer keeps its
+downloads in a list), and `browser_specific_settings.gecko` carries the add-on ID. The extension uses the `chrome.*`
 namespace, which Firefox MV3 provides with promises. `DownloadItem.finalUrl` does not exist there; capture already
 falls back to `url`.
 
@@ -54,6 +63,7 @@ falls back to `url`.
   recognised as a series and dropped, and an HLS master (read once by the service worker) hides its variant and
   audio playlists and carries its best resolution. `addHit` returns null when nothing changed, so live playlists
   and range reads cost no storage write (unit-tested).
+- `src/youtube.ts` – what the store build leaves alone (unit-tested).
 - `src/videofind.ts` – the `<video>` under the pointer, through overlays and open or closed shadow roots
   (`chrome.dom.openOrClosedShadowRoot` / Firefox's `openOrClosedShadowRoot`) (unit-tested).
 - `src/batch.ts` – batch download: page links → typed file list and filters (unit-tested).

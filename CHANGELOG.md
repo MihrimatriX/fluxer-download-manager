@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.3 — 2026-12-26
+
+### Eklenti
+- **Mağaza sürümü YouTube'u desteklemiyor:** Chrome Web Store, YouTube videosu indirmeyi kolaylaştıran eklentileri reddediyor. Chrome ve Edge mağazaları için hazırlanan paket YouTube sayfalarında, gömülü YouTube oynatıcılarında ve YouTube bağlantılarında devreye girmiyor. Fluxer'la gelen eklenti, Firefox eklentisi ve uygulamanın kendisi YouTube'da eskisi gibi çalışıyor.
+- **Firefox'ta gizli pencerelerde çalışmıyor:** Mozilla, gizli pencere verisinin saklanmasını yasaklıyor; Fluxer ise indirmeleri listesinde tutuyor.
+
+### Düzeltmeler
+- Kurulum paketindeki güncelleyici ve başlatıcı artık x64. Önceden uygulama x64, bu ikisi x86'ydı.
+
 ## 1.0.2 — 2026-12-25
 
 ### Güvenlik

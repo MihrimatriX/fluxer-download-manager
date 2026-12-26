@@ -47,6 +47,8 @@ Yerelde: `metadata.json` yaz (`Endpoint`, `CodeSigningAccountName`, `Certificate
 ## 2. Eklenti mağazaları
 
 `cd extension; npm run build; npm run store` → `extension/store/fluxer-extension-<sürüm>.zip`.
+Bu paket `dist-store/` derlemesinden çıkar ve YouTube'u desteklemez (Chrome'un kuralı, `src/youtube.ts`). Göndermeden önce
+denemek için `extension/dist-store` klasörünü "Load unpacked" ile yükle; kimliği normal eklentiyle aynıdır, onun yerine geçer.
 Mağazalar kendi kimliğini verir ve `key` alanını kabul etmez; zip'te `key` yoktur (geliştirme derlemesi
 sabit `dckkomckipcaglacbgfmbgmapfckpkja` kimliğini korur). CI her etikette bu zip'i de release'e ekler.
 

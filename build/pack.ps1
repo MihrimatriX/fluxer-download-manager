@@ -43,7 +43,8 @@ if ($env:FLUXER_AZURE_SIGN_FILE) { $sign = @('--azureTrustedSignFile', $env:FLUX
 elseif ($env:FLUXER_SIGN_PARAMS) { $sign = @('--signParams', $env:FLUXER_SIGN_PARAMS) }
 else { Write-Warning "No signing configured: the installer will be unsigned." }
 
-vpk pack --packId Fluxer --packVersion $Version --packDir $publish --mainExe Fluxer.exe `
+# Without --runtime vpk packs its x86 updater and launcher next to the x64 app.
+vpk pack --packId Fluxer --packVersion $Version --packDir $publish --mainExe Fluxer.exe --runtime win-x64 `
     --packTitle Fluxer --packAuthors Fluxer --icon "$root/src/Fluxer.App/Assets/fluxer.ico" --outputDir $releases @sign
 if ($LASTEXITCODE) { throw "vpk pack failed" }
 Write-Host "Installer: $releases\Fluxer-win-Setup.exe"

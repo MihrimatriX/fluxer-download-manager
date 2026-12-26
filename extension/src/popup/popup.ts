@@ -8,6 +8,7 @@ import {
   envelope, sendNative,
   type Command, type CommandAction, type Ping, type Reply, type Resource, type StatusEntry, type StatusGet,
 } from '../protocol';
+import { offLimits } from '../youtube';
 
 const t = (key: string, ...subs: string[]) => chrome.i18n.getMessage(key, subs);
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -77,7 +78,7 @@ function toast(text: string, kind: 'ok' | 'bad' | 'info' = 'info'): void {
 }
 function toastOutcome(outcome: Outcome, okText: string): void {
   if (outcome === 'ok') toast(okText, 'ok');
-  else toast(t(outcome === 'update' ? 'updateRequired' : outcome === 'unreachable' ? 'sendUnreachable' : 'sendFailed'), 'bad');
+  else toast(t(outcome === 'update' ? 'updateRequired' : outcome === 'youtube' ? 'youtubeOff' : outcome === 'unreachable' ? 'sendUnreachable' : 'sendFailed'), 'bad');
 }
 
 // ---- views: two tabs, plus settings behind the header button ----
@@ -288,6 +289,10 @@ async function loadPage(): Promise<void> {
   $('pageContent').hidden = !ok;
   renderSite();
   if (!ok) return;
+  if (offLimits(currentTab!.url)) {
+    $('pageVideoCard').hidden = true;
+    $('mediaEmpty').textContent = t('youtubeOff');
+  }
   await Promise.all([loadMedia(), loadLinks()]);
 }
 

@@ -6,7 +6,7 @@
   "scripts": {
     "icons": "node scripts/icons.mjs",
     "typecheck": "tsc --noEmit",
-    "build": "node scripts/icons.mjs && tsc --noEmit && vite build && vite build --mode content && node scripts/firefox.mjs",
+    "build": "node scripts/icons.mjs && tsc --noEmit && vite build && vite build --mode content && vite build --mode store && vite build --mode store-content && node scripts/firefox.mjs && node scripts/store.mjs",
     "build:firefox": "node scripts/firefox.mjs",
     "test": "vitest run",
     "store": "node scripts/store-zip.mjs"

@@ -12,6 +12,7 @@ import {
   MAX_REQUEST_BYTES, NATIVE_HOST, envelope, sendNative,
   type BridgeHello, type CookieDto, type DownloadAdd, type DownloadBatch, type PageResources, type PageSend, type Ping, type Reply, type Request, type Resource,
 } from './protocol';
+import { offLimits } from './youtube';
 
 const t = (key: string) => chrome.i18n.getMessage(key);
 
@@ -91,7 +92,7 @@ function notify(messageKey: string): void {
 /** prefix: 'fallback' (download handed back to the browser) or 'send' (context-menu actions). */
 function notifyOutcome(outcome: Outcome, prefix: 'fallback' | 'send'): void {
   if (outcome === 'ok') return;
-  notify(outcome === 'update' ? 'updateRequired' : prefix + (outcome === 'unreachable' ? 'Unreachable' : 'Failed'));
+  notify(outcome === 'update' ? 'updateRequired' : outcome === 'youtube' ? 'youtubeOff' : prefix + (outcome === 'unreachable' ? 'Unreachable' : 'Failed'));
 }
 
 async function cookiesFor(urls: (string | undefined)[], tabId?: number, topLevelUrl?: string): Promise<CookieDto[]> {
@@ -149,7 +150,7 @@ function connectBridge(): void {
 async function answerBridge(port: chrome.runtime.Port, msg: unknown): Promise<void> {
   const ask = parseCookiesGet(msg);
   if (!ask) return;
-  const share = (await settings).shareCookies;
+  const share = (await settings).shareCookies && !offLimits(ask.url);
   const cookies = share ? await cookiesFor([ask.url]) : [];
   try {
     port.postMessage(cookiesReply(ask.id, navigator.userAgent, cookies, share));
@@ -185,6 +186,7 @@ const pendingTorrents = {
 };
 
 async function onDownloadCreated(item: chrome.downloads.DownloadItem): Promise<void> {
+  if (offLimits(item.url) || offLimits(item.finalUrl)) return;
   const decision = decide(item, {
     settings: await settings,
     altHeld: await isAltHeld(),
@@ -345,6 +347,7 @@ async function onMenu(info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.T
   if (info.menuItemId === 'send-page') {
     const pageUrl = info.pageUrl || tab?.url;
     if (!isHttp(pageUrl)) return notify('unsupportedUrl');
+    if (offLimits(pageUrl)) return notify('youtubeOff');
     const msg = envelope<PageSend>('page.send', {
       ...ctx,
       pageUrl: pageUrl!,
@@ -363,6 +366,7 @@ async function onMenu(info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.T
       // No content script: page was open before the extension was installed/updated.
     }
     if (!page) return notify('pageNotReady');
+    page.resources = page.resources.filter((r) => !offLimits(r.url));
     if (!page.resources.length) return notify('nothingFound');
     const msg = envelope<PageResources>('page.resources', {
       ...ctx,
@@ -513,6 +517,7 @@ const browserCtx = (tab: chrome.tabs.Tab) => ({ userAgent: navigator.userAgent, 
 
 /** One URL to Fluxer (context menu, popup paste, captured media). `queue: 'night'` holds it for the night schedule. */
 async function addUrl(url: string, tab: chrome.tabs.Tab | undefined, referrer?: string, queue?: 'night'): Promise<Outcome> {
+  if (offLimits(url)) return 'youtube';
   const msg = envelope<DownloadAdd>('download.add', {
     userAgent: navigator.userAgent,
     incognito: tab?.incognito ?? false,
@@ -530,6 +535,7 @@ const sendFile = (tab: chrome.tabs.Tab, url: string, referrer = tab.url) => addU
 
 /** A page for yt-dlp, or a stream manifest with the page it plays on as referrer. */
 async function sendMediaPage(tab: chrome.tabs.Tab, url: string, referrer = tab.url): Promise<Outcome> {
+  if (offLimits(url) || offLimits(referrer)) return 'youtube';
   const msg = envelope<PageSend>('page.send', {
     ...browserCtx(tab),
     pageUrl: url,
@@ -548,6 +554,7 @@ async function sendVideo(tab: chrome.tabs.Tab, src: string | undefined, frame: V
   // An embedded player (an iframe from another site) is what its streams were requested by, and its URL is the
   // one yt-dlp knows (player.vimeo.com/video/…, youtube.com/embed/…); the top page is only the referrer then.
   const embed = frame.frameId !== undefined && frame.frameId !== 0 && isHttp(frame.url) ? frame.url : undefined;
+  if (offLimits(embed ?? tab.url)) return 'youtube';
   const pick = pickForVideo(src, tab.id === undefined ? [] : (await tabMedia(tab.id)).hits, frame.frameId);
   return pick.type === 'file' ? sendFile(tab, pick.url, embed ?? tab.url)
     : pick.type === 'stream' ? sendMediaPage(tab, pick.url, embed ?? tab.url)
@@ -556,7 +563,7 @@ async function sendVideo(tab: chrome.tabs.Tab, src: string | undefined, frame: V
 }
 
 async function sendBatch(tab: chrome.tabs.Tab, items: { url: string; fileName?: string }[]): Promise<Outcome> {
-  const http = items.filter((i) => isHttp(i.url)).slice(0, 1000);
+  const http = items.filter((i) => isHttp(i.url) && !offLimits(i.url)).slice(0, 1000);
   if (!http.length || !isHttp(tab.url)) return 'failed';
   // Cookies for the page and for each host the files live on (download hosts often differ).
   const origins = [...new Set(http.map((i) => new URL(i.url).origin))].slice(0, 30).map((o) => o + '/');

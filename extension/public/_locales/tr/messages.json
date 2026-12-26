@@ -146,6 +146,12 @@
   "pageVideoHint": {
     "message": "YouTube, Vimeo, X ve 1000'den fazla site — kaliteyi Fluxer'da seçin."
   },
+  "pageVideoHintStore": {
+    "message": "Vimeo, X ve 1000'den fazla site — kaliteyi Fluxer'da seçin."
+  },
+  "youtubeOff": {
+    "message": "Eklentinin bu sürümü YouTube'u desteklemiyor."
+  },
   "pageVideoButton": {
     "message": "İndir"
   },
