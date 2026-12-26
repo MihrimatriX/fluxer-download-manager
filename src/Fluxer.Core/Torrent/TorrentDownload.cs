@@ -1,4 +1,5 @@
 using Fluxer.Core.Downloads;
+using Fluxer.Core.Platform.Windows;
 using Fluxer.Core.Storage;
 using MonoTorrent;
 using MonoTorrent.Client;
@@ -77,6 +78,7 @@ public sealed class TorrentDownload : IDownload
                     TorrentState.Error => DownloadState.Failed,
                     _ => DownloadState.Downloading,
                 };
+                MarkFinishedFiles(m);       // before anyone hears that the torrent is done
                 if (next == DownloadState.Failed)
                     throw new InvalidOperationException(m.Error?.Exception?.Message ?? "torrent-error");
 
@@ -177,7 +179,34 @@ public sealed class TorrentDownload : IDownload
             ? await _host.Engine.AddAsync(MonoTorrent.Torrent.Load(bytes), Record.SaveDirectory, settings)
             : await _host.Engine.AddAsync(MagnetLink.Parse(Info.Magnet!), Record.SaveDirectory, settings);
         if (Info.Sequential) await m.ChangePickerAsync(new MonoTorrent.PiecePicking.StreamingPieceRequester());
+        // Raised once the pieces on disk are counted, and again when the user picks another file while seeding.
+        m.TorrentStateChanged += (_, e) => { if (e.NewState == TorrentState.Downloading) NoteMissingFiles(m); };
         return m;
+    }
+
+    /// Files (by index) that were not complete when downloading began: the ones this download brings in.
+    private readonly HashSet<int> _missing = [];
+
+    private void NoteMissingFiles(TorrentManager m)
+    {
+        lock (_missing)
+            for (var i = 0; i < m.Files.Count; i++)
+                if (m.Files[i] is { Length: > 0, BitField.AllTrue: false }) _missing.Add(i);
+    }
+
+    /// Marks files that have arrived since the last call as downloaded from the internet, like HTTP downloads, so
+    /// SmartScreen and Office check them. Each file once: data that was already there (the user's own files, a
+    /// recheck) and files the user unblocked stay as they are.
+    private void MarkFinishedFiles(TorrentManager m)
+    {
+        lock (_missing)
+            _missing.RemoveWhere(i =>
+            {
+                var file = m.Files[i];
+                if (!file.BitField.AllTrue || !File.Exists(file.FullPath)) return false;
+                MarkOfTheWeb.Apply(file.FullPath, null, null);
+                return true;
+            });
     }
 
     /// Extra trackers this session added (Settings → Torrent), so they can be taken back.
@@ -319,6 +348,7 @@ public sealed class TorrentDownload : IDownload
         _uploadedBase = Info.UploadedBytes;
         try { await m.StopAsync(TimeSpan.FromSeconds(5)); }
         catch (Exception e) { Log.Warning(e, "Stopping torrent {Id}", Record.Id); }
+        MarkFinishedFiles(m);       // the next start finds these complete and would leave them out
         _uploadedBase -= m.Monitor.DataBytesSent; // monitor keeps counting across stop/start of the same manager
     }
 
@@ -342,6 +372,7 @@ public sealed class TorrentDownload : IDownload
         _manager = null;
         _ourTrackers.Clear();       // the next manager starts with the torrent's own trackers again
         if (m.State != TorrentState.Stopped) await StopAsync(m);
+        lock (_missing) _missing.Clear();
         await _host.Engine.RemoveAsync(m, RemoveMode.CacheDataOnly);
     }
 

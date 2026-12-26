@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from 'vitest';
-import { FIREFOX_ID, firefoxManifest, storeManifest } from '../scripts/manifest.mjs';
+import { FIREFOX_ID, FIREFOX_MIN_VERSION, firefoxManifest, storeManifest } from '../scripts/manifest.mjs';
 
 type Manifest = Record<string, any>;
 const raw = import.meta.glob<string>(['../public/manifest.json', '../../src/Fluxer.Ipc/Protocol.cs'], { eager: true, query: '?raw', import: 'default' });
@@ -16,7 +16,7 @@ describe('storeManifest', () => {
 });
 
 describe('firefoxManifest', () => {
-  const m = firefoxManifest(manifest) as Manifest & { browser_specific_settings: { gecko: { id: string } } };
+  const m = firefoxManifest(manifest) as Manifest & { browser_specific_settings: { gecko: { id: string; strict_min_version: string; data_collection_permissions: { required: string[] } } } };
 
   it('runs the background script as an event page', () => {
     expect(m.background).toEqual({ scripts: ['background.js'], type: 'module' });
@@ -25,6 +25,13 @@ describe('firefoxManifest', () => {
   it('carries the add-on ID the native host allows', () => {
     expect(m.browser_specific_settings.gecko.id).toBe(FIREFOX_ID);
     expect(raw['../../src/Fluxer.Ipc/Protocol.cs']).toContain(`AllowedFirefoxIds = ["${FIREFOX_ID}"]`);
+  });
+
+  it('declares the data it hands to the app, on versions that ask the user for consent', () => {
+    const { gecko } = m.browser_specific_settings;
+    expect(gecko.data_collection_permissions.required).toEqual(['browsingActivity', 'websiteActivity', 'websiteContent']);
+    expect(gecko.strict_min_version).toBe(FIREFOX_MIN_VERSION);
+    expect(parseInt(FIREFOX_MIN_VERSION, 10)).toBeGreaterThanOrEqual(140);
   });
 
   it('drops Chromium-only keys and keeps permissions, content scripts and popup', () => {

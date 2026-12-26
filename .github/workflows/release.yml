@@ -26,17 +26,19 @@ jobs:
       HAS_SIGNING: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT != '' }}
       HAS_AMO: ${{ secrets.AMO_API_KEY != '' }}
     steps:
-      - uses: actions/checkout@v4
+      # Actions are pinned to a commit (a tag can be moved); Dependabot keeps them current.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false   # npm and NuGet code runs below; the write token stays out of .git/config
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: extension/package-lock.json
 
@@ -139,7 +141,8 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-        run: ./build/pack.ps1 -Version ${{ steps.ver.outputs.version }}
+          PACK_VERSION: ${{ steps.ver.outputs.version }}
+        run: ./build/pack.ps1 -Version $env:PACK_VERSION
 
       - name: Extension store package
         shell: pwsh
@@ -155,20 +158,20 @@ jobs:
           AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
         run: |
           cd extension
-          npx --yes web-ext@8 sign --channel unlisted --source-dir dist-firefox --artifacts-dir web-ext-artifacts --api-key $env:AMO_API_KEY --api-secret $env:AMO_API_SECRET
+          npx --yes web-ext@10 sign --channel unlisted --source-dir dist-firefox --artifacts-dir web-ext-artifacts --api-key $env:AMO_API_KEY --api-secret $env:AMO_API_SECRET
           if ($LASTEXITCODE) { exit 1 }
           $xpi = Get-ChildItem web-ext-artifacts -Filter *.xpi | Select-Object -First 1
           $v = (Get-Content dist-firefox/manifest.json | ConvertFrom-Json).version
           Move-Item $xpi.FullName "store/fluxer-extension-firefox-$v.xpi"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Fluxer-extension-${{ steps.ver.outputs.version }}
           path: |
             extension/store/*.zip
             extension/store/*.xpi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Fluxer-${{ steps.ver.outputs.version }}
           path: artifacts/releases/*
@@ -177,11 +180,13 @@ jobs:
       - name: Release notes
         if: steps.ver.outputs.should_release == 'true'
         shell: bash
-        run: awk -v v="${{ steps.ver.outputs.version }}" '/^## /{ if (on) exit; on = ($2 == v); next } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+        env:
+          PACK_VERSION: ${{ steps.ver.outputs.version }}
+        run: awk -v v="$PACK_VERSION" '/^## /{ if (on) exit; on = ($2 == v); next } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
 
       - name: Release
         if: steps.ver.outputs.should_release == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: ${{ steps.ver.outputs.tag }}

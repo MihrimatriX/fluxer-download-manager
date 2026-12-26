@@ -20,7 +20,7 @@ node ../tools/e2e-extension.mjs --chrome /path/to/chromium --headless   # Linux/
 1. Open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**.
 2. **Load unpacked** → select `extension/dist`.
 
-Firefox (128+): `about:debugging` → **This Firefox** → **Load Temporary Add-on…** → `extension/dist-firefox/manifest.json`.
+Firefox (140+): `about:debugging` → **This Firefox** → **Load Temporary Add-on…** → `extension/dist-firefox/manifest.json`.
 
 ## Firefox
 

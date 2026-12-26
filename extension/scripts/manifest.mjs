@@ -5,8 +5,8 @@
 
 export const FIREFOX_ID = 'fluxer@fluxer-download-manager';
 
-// 128 is the ESR baseline; from 127 on, host_permissions are granted at install like in Chromium.
-export const FIREFOX_MIN_VERSION = '128.0';
+// 140 is the first version with the built-in data consent below; older ones would need a consent page of our own.
+export const FIREFOX_MIN_VERSION = '140.0';
 
 export function storeManifest(manifest) {
   const { key: _key, ...rest } = manifest;
@@ -22,8 +22,10 @@ export function firefoxManifest(manifest) {
       gecko: {
         id: FIREFOX_ID,
         strict_min_version: FIREFOX_MIN_VERSION,
-        // Required by AMO for new add-ons: Fluxer sends nothing anywhere except the local app.
-        data_collection_permissions: { required: ['none'] },
+        // Required by AMO; Firefox shows it and asks at install. Mozilla counts data handed to a native app as
+        // transmitted, so "none" would be wrong: download and page addresses, cookies (websiteContent), and the
+        // download itself (websiteActivity) go to Fluxer on this computer, and nowhere else.
+        data_collection_permissions: { required: ['browsingActivity', 'websiteActivity', 'websiteContent'] },
       },
     },
   };

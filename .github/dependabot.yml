@@ -1,0 +1,25 @@
+# Security fixes come as soon as GitHub knows of them (Settings → Advanced Security → Dependabot must be on);
+# ordinary updates once a month, one pull request per ecosystem, because every merge to master publishes a release.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      nuget:
+        patterns: ['*']
+  - package-ecosystem: npm
+    directory: /extension
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ['*']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']

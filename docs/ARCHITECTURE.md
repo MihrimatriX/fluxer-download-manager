@@ -86,7 +86,10 @@ flowchart LR
   Fluxer.Core.Tests/           birim: segment bölme, token bucket, dosya adı, sanitize
   Fluxer.Integration.Tests/    Kestrel sahte Range sunucusu, kuyruk, SQLite, pipe
 /docs
-  ARCHITECTURE.md
+  ARCHITECTURE.md, RELEASING.md, STORE-LISTING.md, store/ (mağaza görselleri)
+/tools
+  gen-notices.mjs              THIRD-PARTY-NOTICES.txt (pack.ps1 her pakette üretir); licenses/ ortak lisans metinleri
+LICENSE                        MIT
 CHANGELOG.md
 Directory.Build.props          Nullable=enable, TreatWarningsAsErrors, AnalysisLevel=latest
 Directory.Packages.props       merkezi paket sürümleri
@@ -98,16 +101,16 @@ Klasör → proje bölünmesi yalnızca somut ihtiyaçta (prompt kararı). `Flux
 
 ## 3. Kütüphane Seçimleri
 
-| Amaç | Paket | Sürüm (2026-10-15) | Not |
+| Amaç | Paket | Sürüm (2026-12-25) | Not |
 |---|---|---|---|
-| UI | Avalonia (+ Fluent tema, Desktop) | 12.1.4 | `TrayIcon` yerleşik |
+| UI | Avalonia (+ Fluent tema, Desktop) | 12.2.2 | `TrayIcon` yerleşik |
 | MVVM | **CommunityToolkit.Mvvm** (öneri) | 8.4.2 | aşağıya bakın |
 | Torrent | MonoTorrent | 3.0.2 | **uTP yok**, bkz. Açık Soru 1 |
-| SQLite | Microsoft.Data.Sqlite | 10.0.13 | EF Core yok |
-| Log | Serilog + Serilog.Sinks.File | 4.4.0 / 7.0.0 | |
+| SQLite | Microsoft.Data.Sqlite | 11.0.1 | EF Core yok |
+| Log | Serilog + Serilog.Sinks.File | 4.4.2 / 8.0.0 | |
 | Kurulum | Velopack | 1.2.161 | |
-| Test | xunit.v3 | 4.0.2 | Kestrel: `Microsoft.AspNetCore.App` framework referansı (gerçek soket gerekli; TestHost yetmez) |
-| Eklenti | TypeScript / Vite / Vitest / @types/chrome | 7.0.2 / 8.3.4 / 5.0.4 / 0.3.5 | |
+| Test | xunit.v3 | 4.0.4 | Kestrel: `Microsoft.AspNetCore.App` framework referansı (gerçek soket gerekli; TestHost yetmez) |
+| Eklenti | TypeScript / Vite / Vitest / @types/chrome | 7.1.2 / 8.4.6 / 5.1.2 / 0.3.10 | |
 | SDK | .NET SDK | 10.0.401 (yüklü) | |
 
 **MVVM seçimi:**

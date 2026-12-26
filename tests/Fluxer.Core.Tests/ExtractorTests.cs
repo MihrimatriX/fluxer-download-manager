@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using Fluxer.Core.Automation;
+using Fluxer.Core.Platform.Windows;
 using Xunit;
 
 namespace Fluxer.Core.Tests;
@@ -119,6 +120,25 @@ public sealed class ExtractorTests : IDisposable
         Assert.Equal(Extractor.Outcome.Failed, r.Outcome);
         Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(_dir)!, "evil.txt")));
         Assert.Equal(["slip.zip"], Listing());
+    }
+
+    [Fact]
+    public void FilesFromADownloadedArchive_CarryItsMarkOfTheWeb()
+    {
+        var zip = Zip("tools.zip", "tools/setup.exe", "tools/sub/readme.txt");
+        MarkOfTheWeb.Apply(zip, "https://example.org/tools.zip", null);
+        var r = Extractor.Extract(Extractor.Describe(zip)!, [], CancellationToken.None);
+        Assert.Equal(Extractor.Outcome.Done, r.Outcome);
+        foreach (var f in new[] { "setup.exe", Path.Combine("sub", "readme.txt") })
+            Assert.Contains("ZoneId=3", File.ReadAllText(Path.Combine(r.Folder!, f) + ":Zone.Identifier"));
+    }
+
+    [Fact]
+    public void FilesFromAnUnblockedArchive_StayUnmarked()
+    {
+        var r = Extractor.Extract(Extractor.Describe(Zip("own.zip", "own/a.exe"))!, [], CancellationToken.None);
+        Assert.Equal(Extractor.Outcome.Done, r.Outcome);
+        Assert.False(File.Exists(Path.Combine(r.Folder!, "a.exe") + ":Zone.Identifier"));
     }
 
     [Fact]
