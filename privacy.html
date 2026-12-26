@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluxer: privacy policy</title>
+<meta name="description" content="What the Fluxer app and browser extension do with your data.">
+<meta name="theme-color" content="#111317">
+<link rel="icon" href="fluxer.png">
+<style>
+  :root { --bg: #111317; --line: rgba(255, 255, 255, .08); --ink: #E9EBEF; --ink-2: #A6ADB9; --accent: #3B82F6; color-scheme: dark; }
+  html[data-lang="tr"] [lang="en"], html[data-lang="en"] [lang="tr"] { display: none; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink-2); font: 400 17px/1.65 system-ui, "Segoe UI", sans-serif; }
+  .wrap { max-width: 760px; margin-inline: auto; padding-inline: 24px; }
+  header { border-bottom: 1px solid var(--line); }
+  header .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 700; text-decoration: none; }
+  .brand img { width: 26px; height: 26px; border-radius: 7px; }
+  button { font: inherit; font-weight: 600; font-size: .94rem; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 7px; padding: 3px 10px; cursor: pointer; }
+  a { color: var(--accent); }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  main { padding-block: 56px 96px; }
+  h1 { margin: 0; color: var(--ink); font-size: clamp(2rem, 5vw, 2.8rem); line-height: 1.1; letter-spacing: -.03em; }
+  h2 { margin: 48px 0 0; color: var(--ink); font-size: 1.35rem; letter-spacing: -.01em; }
+  strong { color: var(--ink); font-weight: 600; }
+  li { margin-top: 10px; }
+  .date { font-size: .9rem; }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="./"><img src="fluxer.png" alt="">Fluxer</a>
+  <button id="lang" type="button"></button>
+</div></header>
+<main class="wrap">
+  <article lang="en">
+    <h1>Privacy policy</h1>
+    <p class="date">Covers the Fluxer app for Windows and the Fluxer browser extension. Last updated 26 December 2026.</p>
+    <p><strong>Fluxer has no accounts, no analytics and no server of its own. Neither the app nor the extension sends your data to the developer, and nothing is sold or shared for advertising.</strong></p>
+
+    <h2>Browser extension</h2>
+    <p>The extension hands downloads from your browser to the Fluxer app on the same computer. It talks to the app through the browser's native messaging, not over the internet.</p>
+    <ul>
+      <li><strong>What it hands to the app.</strong> When a download is caught, or when you send a link, video, page or list of files: the address and file name, the file's size and type, the page it came from, your browser's user agent, and the cookies your browser holds for those addresses. Sites that need you to be signed in would refuse the download without them.</li>
+      <li><strong>Pasted links.</strong> If you paste a link into the app and the site asks for a sign-in, the app can ask the extension for the cookies of that link. You can turn this off in the extension's settings ("Cookies for pasted links").</li>
+      <li><strong>What it reads on pages.</strong> It notices video and audio streams a page loads so that it can offer them. It lists a page's links and images when you open the extension's popup or choose "Grab files/images on this page". That list goes to the app only when you send something from it.</li>
+      <li><strong>What it stores.</strong> Your settings, including the sites where you turned capturing off, and a count of today's downloads. The streams found on open tabs are kept until the tab moves on or the browser closes. Removing the extension removes all of it.</li>
+      <li><strong>Private windows.</strong> In Firefox the extension does not run there. In other browsers it runs there only if you allow it. A download you send from a private window then appears in Fluxer's list like any other, with its address and cookies, until you remove it.</li>
+    </ul>
+
+    <h2>Fluxer app</h2>
+    <ul>
+      <li><strong>On your computer.</strong> Your download list, settings, statistics and logs stay in your Windows user profile, or next to the app in portable mode. Cookies in the download list are encrypted with your Windows account. Removing a download from the list removes its cookies. Automatic backups of the list (daily by default, the last five are kept) hold the encrypted copy until newer backups replace them.</li>
+      <li><strong>Connections it makes.</strong> To the sites you download from, with the cookies that belong to them. To GitHub, to look for updates (you can turn this off) and to fetch yt-dlp, deno and ffmpeg for video downloads.</li>
+      <li><strong>Torrents.</strong> BitTorrent works by connecting to other people. Trackers and peers see your IP address and which torrent you are sharing.</li>
+      <li><strong>Services you set up.</strong> RSS feeds, tracker lists, torrent search, webhooks, plugins and remote access connect to the addresses you enter. Remote access is off until you turn it on.</li>
+      <li><strong>Diagnostics.</strong> Fluxer never sends crash reports. If you choose to export diagnostics, it writes a zip file to a place you pick, and you decide whether to share it.</li>
+      <li><strong>Antivirus.</strong> Finished downloads can be handed to the antivirus on your computer through Windows. What it does with them is up to that program.</li>
+    </ul>
+
+    <h2>This website</h2>
+    <p>The site is hosted on GitHub Pages. The home page loads its font from Google Fonts and the current version number from GitHub, so those companies see your IP address. Your language choice is kept in your browser.</p>
+
+    <h2>Changes and questions</h2>
+    <p>Changes to this policy are published on this page, and its history is public in <a href="https://github.com/MihrimatriX/fluxer-download-manager/commits/master/site/privacy.html">the source repository</a>. For questions, <a href="https://github.com/MihrimatriX/fluxer-download-manager/issues">open an issue</a>. Issues are public, so please leave out personal details.</p>
+  </article>
+
+  <article lang="tr">
+    <h1>Gizlilik politikası</h1>
+    <p class="date">Windows için Fluxer uygulamasını ve Fluxer tarayıcı eklentisini kapsar. Son güncelleme: 26 Aralık 2026.</p>
+    <p><strong>Fluxer'ın hesabı, kullanım ölçümü ya da kendi sunucusu yok. Uygulama da eklenti de verilerini geliştiriciye göndermez; hiçbir şey satılmaz, reklam için paylaşılmaz.</strong></p>
+
+    <h2>Tarayıcı eklentisi</h2>
+    <p>Eklenti, tarayıcındaki indirmeleri aynı bilgisayardaki Fluxer uygulamasına devreder. Uygulamayla internet üzerinden değil, tarayıcının yerel mesajlaşma özelliğiyle konuşur.</p>
+    <ul>
+      <li><strong>Uygulamaya ne verir?</strong> Bir indirme yakalandığında ya da sen bir bağlantı, video, sayfa veya dosya listesi gönderdiğinde: adres ve dosya adı, dosyanın boyutu ve türü, geldiği sayfa, tarayıcının kullanıcı aracısı ve tarayıcında bu adresler için duran çerezler. Oturum isteyen siteler çerezler olmadan indirmeyi reddeder.</li>
+      <li><strong>Yapıştırılan bağlantılar.</strong> Uygulamaya bir bağlantı yapıştırırsan ve site oturum isterse, uygulama yalnızca o bağlantının çerezlerini eklentiden isteyebilir. Bunu eklentinin ayarlarından kapatabilirsin ("Yapıştırılan linkler için çerezler").</li>
+      <li><strong>Sayfalarda ne okur?</strong> Sayfanın yüklediği video ve ses akışlarını, sana sunabilmek için fark eder. Sayfadaki bağlantı ve görselleri, eklentinin penceresini açtığında ya da sağ tık menüsünden sayfadaki dosyaları toplamak istediğinde listeler. Bu liste ancak içinden bir şey gönderirsen uygulamaya gider.</li>
+      <li><strong>Ne saklar?</strong> Yakalamayı kapattığın siteler dahil ayarlarını ve bugünkü indirme sayısını. Açık sekmelerde bulunan akışlar, sekme başka sayfaya geçene ya da tarayıcı kapanana kadar tutulur. Eklentiyi kaldırınca hepsi silinir.</li>
+      <li><strong>Gizli pencereler.</strong> Eklenti Firefox'ta orada çalışmaz. Diğer tarayıcılarda yalnızca izin verirsen çalışır. Gizli pencereden gönderdiğin bir indirme, sen kaldırana kadar adresi ve çerezleriyle birlikte Fluxer'ın listesinde diğerleri gibi durur.</li>
+    </ul>
+
+    <h2>Fluxer uygulaması</h2>
+    <ul>
+      <li><strong>Bilgisayarında.</strong> İndirme listen, ayarların, istatistiklerin ve günlükler Windows kullanıcı profilinde, taşınabilir modda ise uygulamanın yanında durur. İndirme listesindeki çerezler Windows hesabınla şifrelenir. Bir indirmeyi listeden kaldırınca çerezleri de silinir. Listenin otomatik yedekleri (varsayılan olarak her gün, son beşi tutulur) şifreli kopyayı yerlerine yenileri gelene kadar taşır.</li>
+      <li><strong>Kurduğu bağlantılar.</strong> İndirme yaptığın sitelere, o sitelere ait çerezlerle bağlanır. Güncelleme aramak (kapatabilirsin) ve video indirmek için gereken yt-dlp, deno ve ffmpeg'i almak üzere GitHub'a bağlanır.</li>
+      <li><strong>Torrentler.</strong> BitTorrent başka kişilere bağlanarak çalışır. İzleyici sunucular ve eşler IP adresini ve hangi torrenti paylaştığını görür.</li>
+      <li><strong>Senin kurduğun hizmetler.</strong> RSS beslemeleri, tracker listeleri, torrent arama, webhook'lar, eklenti betikleri ve uzaktan erişim senin girdiğin adreslere bağlanır. Uzaktan erişim sen açana kadar kapalıdır.</li>
+      <li><strong>Tanılama.</strong> Fluxer hiçbir zaman çökme raporu göndermez. Tanılama bilgilerini dışa aktarmayı seçersen seçtiğin yere bir zip dosyası yazar; paylaşıp paylaşmamak sana kalır.</li>
+      <li><strong>Antivirüs.</strong> Biten indirmeler Windows üzerinden bilgisayarındaki antivirüse verilebilir. Onlarla ne yapacağı o programa bağlıdır.</li>
+    </ul>
+
+    <h2>Bu site</h2>
+    <p>Site GitHub Pages üzerinde duruyor. Ana sayfa yazı tipini Google Fonts'tan, güncel sürüm numarasını GitHub'dan alır; bu şirketler IP adresini görür. Dil seçimin tarayıcında saklanır.</p>
+
+    <h2>Değişiklikler ve sorular</h2>
+    <p>Bu politikadaki değişiklikler bu sayfada yayınlanır, geçmişi <a href="https://github.com/MihrimatriX/fluxer-download-manager/commits/master/site/privacy.html">kaynak deposunda</a> herkese açıktır. Soruların için <a href="https://github.com/MihrimatriX/fluxer-download-manager/issues">bir konu aç</a>. Konular herkese açık olduğundan kişisel bilgi yazma.</p>
+  </article>
+</main>
+<script>
+  // Same saved choice as the home page, else the browser's language.
+  const root = document.documentElement, button = document.getElementById('lang');
+  let saved = null;
+  try { saved = localStorage.getItem('lang'); } catch {}
+  function setLang(l) {
+    root.lang = root.dataset.lang = l;
+    button.textContent = l === 'tr' ? 'EN' : 'TR';
+    button.setAttribute('aria-label', l === 'tr' ? 'Switch to English' : 'Türkçeye geç');
+    document.title = l === 'tr' ? 'Fluxer: gizlilik politikası' : 'Fluxer: privacy policy';
+  }
+  setLang(saved || (navigator.language.toLowerCase().startsWith('tr') ? 'tr' : 'en'));
+  button.onclick = () => {
+    const l = root.dataset.lang === 'tr' ? 'en' : 'tr';
+    setLang(l);
+    try { localStorage.setItem('lang', l); } catch {}
+  };
+</script>
+</body>
+</html>
