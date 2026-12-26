@@ -146,6 +146,12 @@
   "pageVideoHint": {
     "message": "YouTube, Vimeo, X and 1000+ sites — pick the quality in Fluxer."
   },
+  "pageVideoHintStore": {
+    "message": "Vimeo, X and 1000+ sites — pick the quality in Fluxer."
+  },
+  "youtubeOff": {
+    "message": "YouTube is not supported in this version of the extension."
+  },
   "pageVideoButton": {
     "message": "Download"
   },

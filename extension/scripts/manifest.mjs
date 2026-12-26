@@ -13,11 +13,18 @@ export function storeManifest(manifest) {
   return rest;
 }
 
+/** Store texts: "pageVideoHintStore", which leaves YouTube out, takes the place of "pageVideoHint". */
+export function storeMessages({ pageVideoHintStore, ...rest }) {
+  return { ...rest, pageVideoHint: pageVideoHintStore };
+}
+
 export function firefoxManifest(manifest) {
   const { key: _key, minimum_chrome_version: _min, background, ...rest } = manifest;
   return {
     ...rest,
     background: { scripts: [background.service_worker], type: background.type },
+    // Mozilla forbids storing data from private windows, and Fluxer keeps every download in its list.
+    incognito: 'not_allowed',
     browser_specific_settings: {
       gecko: {
         id: FIREFOX_ID,

@@ -5,13 +5,16 @@ yükleme adımları [RELEASING.md](RELEASING.md) içinde. İnceleme ekipleri İn
 
 ## Göndermeden önce
 
-- **YouTube (Chrome):** Chrome Web Store, "facilitating download of YouTube videos" ifadesini
-  [ret nedenleri](https://developer.chrome.com/docs/webstore/troubleshooting) arasında sayıyor. Eklentinin video düğmesi
-  ve "Bu sayfadaki videoyu indir" kartı YouTube'da da çalışıyor. Bu haliyle gönderilen paket büyük olasılıkla reddedilir.
-  Chrome'a gidecek pakette YouTube kapatılmalı; bu henüz yapılmadı.
+- **Doğru zip'i yükle.** Chrome ve Edge'e `fluxer-extension-<sürüm>.zip`, Mozilla'ya `fluxer-extension-firefox-<sürüm>.zip`.
+  Kurulu Fluxer'ın içindeki `extension` klasörünü mağazaya gönderme; onda YouTube açık.
+- **YouTube (Chrome ve Edge paketi):** Chrome Web Store, "facilitating download of YouTube videos" ifadesini
+  [ret nedenleri](https://developer.chrome.com/docs/webstore/troubleshooting) arasında sayıyor. Bu yüzden mağaza paketi YouTube
+  sayfalarını, gömülü YouTube oynatıcılarını ve YouTube bağlantılarını Fluxer'a göndermez (`extension/src/youtube.ts`).
+  Kalan bir yol var: başka bir sitede "Bu sayfadaki videoyu indir" denirse sayfanın adresi yt-dlp'ye gider ve yt-dlp sayfadaki
+  gömülü YouTube videosunu bulabilir. Açıklamalara ve görsellere YouTube yazma.
 - **Gizli pencereler (Firefox):** Mozilla'nın [6.3 maddesi](https://extensionworkshop.com/documentation/publish/add-on-policies/)
-  gizli pencere verisinin saklanmasını yasaklıyor ve politikalar yerel uygulamaya giden veriyi de kapsıyor. Fluxer
-  gizli pencereden gelen indirmeyi listesinde tutuyor. En kısa çözüm Firefox manifestine `"incognito": "not_allowed"` eklemek.
+  gizli pencere verisinin saklanmasını yasaklıyor. Fluxer indirmeleri listesinde tuttuğu için Firefox eklentisi gizli pencerelerde
+  çalışmaz (`"incognito": "not_allowed"`).
 
 ## Ortak alanlar
 

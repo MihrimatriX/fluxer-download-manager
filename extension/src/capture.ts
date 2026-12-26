@@ -224,7 +224,7 @@ export const rejectReason = (reply: Reply | undefined): string | undefined =>
   reply?.type === 'download.add.result' && reply.payload?.status === 'rejected' ? reply.payload.reason : undefined;
 
 /** What to do with a reply. `undefined` means sendNativeMessage failed (host missing, crashed, …). */
-export type Outcome = 'ok' | 'unreachable' | 'failed' | 'update';
+export type Outcome = 'ok' | 'unreachable' | 'failed' | 'update' | 'youtube';   // 'youtube': never sent, see youtube.ts
 
 /**
  * `expect`: the reply type the request must get (e.g. 'download.add.result'); anything else is 'failed'.

@@ -73,7 +73,7 @@ You need the .NET SDK 10.0.401 or newer and Node 24 (22.12 or newer also works).
 dotnet build                                              # whole solution
 dotnet test --project tests/Fluxer.Core.Tests             # unit tests
 dotnet test --project tests/Fluxer.Integration.Tests      # integration tests against local Kestrel servers
-cd extension; npm ci; npm test; npm run build             # extension -> extension/dist (+ dist-firefox)
+cd extension; npm ci; npm test; npm run build             # extension -> extension/dist (+ dist-store, dist-firefox)
 $env:FLUXER_INSTANCE="dev"; dotnet run --project src/Fluxer.App   # separate profile next to an installed copy
 dotnet run --project src/Fluxer.Cli -- get <url> -c 8     # engine console tool
 pwsh build/pack.ps1                                       # installer -> artifacts/releases

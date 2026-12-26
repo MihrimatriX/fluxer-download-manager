@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from 'vitest';
-import { FIREFOX_ID, FIREFOX_MIN_VERSION, firefoxManifest, storeManifest } from '../scripts/manifest.mjs';
+import { FIREFOX_ID, FIREFOX_MIN_VERSION, firefoxManifest, storeManifest, storeMessages } from '../scripts/manifest.mjs';
 
 type Manifest = Record<string, any>;
 const raw = import.meta.glob<string>(['../public/manifest.json', '../../src/Fluxer.Ipc/Protocol.cs'], { eager: true, query: '?raw', import: 'default' });
@@ -15,11 +15,26 @@ describe('storeManifest', () => {
   });
 });
 
+describe('storeMessages', () => {
+  const locales = import.meta.glob<Record<string, { message: string }>>('../public/_locales/*/messages.json', { eager: true, import: 'default' });
+  it.each(Object.entries(locales))('%s: names YouTube only to say it is off', (_file, messages) => {
+    const store = storeMessages(messages);
+    expect(store.pageVideoHint).toEqual(messages.pageVideoHintStore);
+    expect(Object.keys(store).filter((k) => /youtube/i.test(store[k].message))).toEqual(['youtubeOff']);
+    expect(messages.pageVideoHint.message).toContain('YouTube');
+  });
+});
+
 describe('firefoxManifest', () => {
   const m = firefoxManifest(manifest) as Manifest & { browser_specific_settings: { gecko: { id: string; strict_min_version: string; data_collection_permissions: { required: string[] } } } };
 
   it('runs the background script as an event page', () => {
     expect(m.background).toEqual({ scripts: ['background.js'], type: 'module' });
+  });
+
+  it('stays out of private windows, and only in Firefox', () => {
+    expect(m.incognito).toBe('not_allowed');
+    expect(manifest.incognito).toBeUndefined();
   });
 
   it('carries the add-on ID the native host allows', () => {

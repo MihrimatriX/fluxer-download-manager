@@ -1,4 +1,4 @@
-// dist/         → store/fluxer-extension-<version>.zip for the Chrome Web Store and Edge Add-ons.
+// dist-store/   → store/fluxer-extension-<version>.zip for the Chrome Web Store and Edge Add-ons (no YouTube).
 // dist-firefox/ → store/fluxer-extension-firefox-<version>.zip for addons.mozilla.org.
 // The Chromium stores assign their own extension IDs and reject a manifest that carries "key", so it is
 // dropped here; the unpacked/dev build keeps it (fixed ID dckkomckipcaglacbgfmbgmapfckpkja).
@@ -9,8 +9,8 @@ import zlib from 'node:zlib';
 import { storeManifest } from './manifest.mjs';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
-if (!fs.existsSync(path.join(root, 'dist', 'manifest.json'))) { console.error('dist/ is missing: run npm run build first'); process.exit(1); }
-writeZip(path.join(root, 'dist'), 'fluxer-extension', storeManifest);
+if (!fs.existsSync(path.join(root, 'dist-store', 'manifest.json'))) { console.error('dist-store/ is missing: run npm run build first'); process.exit(1); }
+writeZip(path.join(root, 'dist-store'), 'fluxer-extension', storeManifest);
 if (fs.existsSync(path.join(root, 'dist-firefox', 'manifest.json'))) writeZip(path.join(root, 'dist-firefox'), 'fluxer-extension-firefox', (m) => m);
 
 function writeZip(dist, prefix, transform) {

@@ -3,6 +3,7 @@ obj/
 node_modules/
 extension/dist/
 extension/dist-firefox/
+extension/dist-store/
 extension/store/
 artifacts/
 Releases/
