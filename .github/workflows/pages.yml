@@ -1,6 +1,5 @@
-# Publishes site/ to GitHub Pages through the gh-pages branch: each run replaces that branch with one commit
-# holding site/, and GitHub serves it (Settings → Pages → Source: "Deploy from a branch", gh-pages, / (root))
-# with its own "pages build and deployment" run. Needs only the default GITHUB_TOKEN.
+# Publishes site/ directly to GitHub Pages from master using GitHub Actions (no gh-pages branch).
+# Repository setting: Settings → Pages → Source: "GitHub Actions".
 # Vercel serves the same folder: import the repo and set Root Directory to "site" (no build step).
 name: pages
 
@@ -11,28 +10,34 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  publish:
+  deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Push site/ to gh-pages
-        working-directory: site
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          touch .nojekyll
-          git init -q -b gh-pages
-          git add -A
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -q -m "Site from ${GITHUB_SHA::7}"
-          git push -f "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" gh-pages
+      - name: Setup Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Upload site artifact
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
